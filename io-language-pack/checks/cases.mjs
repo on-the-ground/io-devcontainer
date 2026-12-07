@@ -1,0 +1,541 @@
+// Executable claims. Every rule in docs/ that depends on runtime behaviour
+// carries one of these ids, e.g. [C-NO-AWAIT-ON-FUTURE]. Each case runs on a
+// fresh worker pool, so cases cannot leak state into each other.
+//
+// case shape:
+//   id, claim        - id used in the docs, one-line statement of the claim
+//   loadOptions      - options for loadIo (default { workers: 1 })
+//   run(bridge)      - returns the observed value
+//   expect(observed) - true if the claim holds, otherwise a short reason
+//   expectError(err) - optional: the claim is that loadIo/run throws
+
+const ev = async (b, code) => {
+	const r = await b.ioEval(code);
+	return { status: r.status, output: r.output };
+};
+const is = (want) => (o) => (o.status === 0 && o.output === want) || `want status 0 and ${JSON.stringify(want)}`;
+const notOk = (o) => o.status !== 0 || "want a non-zero status";
+const define = (b, code) => b.ioEval(code).then((r) => {
+	if (r.status !== 0) throw new Error(`setup failed: ${r.output}`);
+});
+const elapsed = async (fn) => {
+	const t = Date.now();
+	const value = await fn();
+	return { value, ms: Date.now() - t };
+};
+// A JS Promise that resolves to its argument after `ms` milliseconds.
+const delayed = (ms) => `jsfunction("return new Promise(r => setTimeout(() => r(arguments[0]), ${ms}))")`;
+
+export const cases = [
+	// ---------------------------------------------------------------- language
+	{
+		id: "L-ASSIGN-UPDATE",
+		claim: "`=` on a slot that does not exist raises; `:=` creates it",
+		run: (b) => ev(b, `e := try(Object clone do(missing = 1)); list(e isNil, Object clone do(fresh := 1) fresh)`),
+		expect: is("list(false, 1)"),
+	},
+	{
+		id: "L-SOURCE-ASCII-COMMENT",
+		claim: "A non-ASCII character in a comment breaks parsing of the code around it",
+		run: (b) => ev(b, `x := 1 // 한글 comment\nx + 1`),
+		expect: notOk,
+	},
+	{
+		id: "L-SOURCE-ASCII-STRING",
+		claim: "A non-ASCII character in a string literal fails the eval (memory error)",
+		run: (b) => ev(b, `"한글" .. "!"`),
+		expect: notOk,
+		expectError: () => true,
+	},
+	{
+		id: "L-TEXT-AS-DATA",
+		claim: "Non-ASCII text passed in as data round-trips; `size` counts UTF-8 bytes",
+		run: async (b) => {
+			await define(b, `Lobby f := method(a, list(a at("s") .. "!", a at("s") size) asJson)`);
+			return b.ioCall("f", { s: "한글" });
+		},
+		expect: (o) => o === '["한글!",6]' || 'want ["한글!",6]',
+	},
+	{
+		id: "L-INTERPOLATE",
+		claim: "#{...} is only expanded by an explicit `interpolate`",
+		run: (b) => ev(b, `n := 3; ("#{n} bottles" .. "|" .. "#{n} bottles" interpolate)`),
+		expect: is("#{n} bottles|3 bottles"),
+	},
+	{
+		id: "L-CONCAT",
+		claim: "`..` concatenates and converts the argument with asString",
+		run: (b) => ev(b, `"n=" .. 42`),
+		expect: is("n=42"),
+	},
+	{
+		id: "L-STRING-IMMUTABLE",
+		claim: "String literals are immutable; `..` makes a new string, `asMutable` gives an editable copy",
+		run: (b) => ev(b, `s := "ab"; t := s; s = s .. "c"; m := "ab" asMutable; n := m; m appendSeq("c"); list(t, n)`),
+		expect: is('list("ab", "abc")'),
+	},
+	{
+		id: "L-LAZY-ARGS",
+		claim: "Arguments are unevaluated messages unless the method names a parameter",
+		run: (b) => ev(b, `c := 0; lazy := method(call message argAt(0)); eager := method(a, nil); lazy(c = c + 1); r1 := c; eager(c = c + 1); list(r1, c)`),
+		expect: is("list(0, 1)"),
+	},
+	{
+		id: "L-DO-CONTEXT",
+		claim: "`obj do(...)` evaluates its argument with obj as self and returns obj, not the value",
+		run: (b) => ev(b, `O := Object clone do(v := 42; seen := v + 1); list(O seen, (O do(nil)) == O)`),
+		expect: is("list(43, true)"),
+	},
+	{
+		id: "L-METHOD-NO-CLOSURE",
+		claim: "A method does not capture the scope it was created in; a block does",
+		run: (b) => ev(b, `mkM := method(y := 5; method(y)); mkB := method(y := 5; block(y)); m := mkM; e := try(m); list(e isNil, mkB call)`),
+		expect: is("list(false, 5)"),
+	},
+	{
+		id: "L-BLOCK-LATE-BINDING",
+		claim: "A block captures its scope object, so it sees later reassignment",
+		run: (b) => ev(b, `x := 1; blk := block(x); x = 2; blk call`),
+		expect: is("2"),
+	},
+	{
+		id: "L-PROTO-SHARED-STATE",
+		claim: "A mutable value stored on a proto is shared by every clone; `init` gives each clone its own",
+		run: (b) => ev(b, `P := Object clone do(items := list()); a := P clone; c := P clone; a items append(1); Q := Object clone do(init := method(self items := list())); d := Q clone; e := Q clone; d items append(1); list(c items size, e items size)`),
+		expect: is("list(1, 0)"),
+	},
+	{
+		id: "L-ASSIGN-SHADOWS",
+		claim: "Assigning a proto's slot through a clone creates a local slot; the proto is untouched",
+		run: (b) => ev(b, `P := Object clone do(x := 1); c := P clone; c x = 2; list(P x, c x, c hasLocalSlot("x"))`),
+		expect: is("list(1, 2, true)"),
+	},
+	{
+		id: "L-REF-MUTABLE",
+		claim: "Arguments are references: a List mutated in a method changes for the caller",
+		run: (b) => ev(b, `a := list(1); f := method(l, l append(2)); f(a); a size`),
+		expect: is("2"),
+	},
+	{
+		id: "L-NUMBER-IMMUTABLE",
+		claim: "Number arithmetic returns new objects; reassigning a parameter does not touch the caller",
+		run: (b) => ev(b, `n := 1; g := method(x, x = x + 1); g(n); n`),
+		expect: is("1"),
+	},
+	{
+		id: "L-FORWARD",
+		claim: "`forward` receives messages no slot answers",
+		run: (b) => ev(b, `P := Object clone do(forward := method(call message name)); P anythingAtAll`),
+		expect: is("anythingAtAll"),
+	},
+	{
+		id: "L-NO-RESPONDSTO",
+		claim: "This build has no `respondsTo`; `hasSlot` (proto chain) and `hasLocalSlot` exist",
+		run: (b) => ev(b, `O := Object clone; O f := method(1); e := try(O respondsTo("f")); r1 := O hasSlot("f"); r2 := O hasSlot("g"); list(e isNil, r1, r2)`),
+		expect: is("list(false, true, false)"),
+	},
+	{
+		id: "L-PROTOS-EDIT",
+		claim: "`appendProto` and `removeProto` both work at runtime",
+		run: (b) => ev(b, `a := Object clone; p := Object clone do(z := 1); a appendProto(p); had := a z; a removeProto(p); list(had, a protos size, try(a z) isNil)`),
+		expect: is("list(1, 1, false)"),
+	},
+	{
+		id: "L-TRY-VALUE",
+		claim: "`try` returns nil on success and the exception object on failure",
+		run: (b) => ev(b, `list(try(1 + 1) isNil, try(Exception raise("boom")) error)`),
+		expect: is('list(true, "boom")'),
+	},
+	{
+		id: "L-CATCH-RETURNS-NIL",
+		claim: "`catch` discards its body's value (returns nil when it matched)",
+		run: (b) => ev(b, `r := try(Exception raise("boom")) catch(Exception, "handled"); r isNil`),
+		expect: is("true"),
+	},
+	{
+		id: "L-CATCH-ASSIGN-LOCAL",
+		claim: "A catch body can assign a local of the enclosing method (no Lobby slot needed)",
+		run: (b) => ev(b, `f := method(result := "ok"; e := try(Exception raise("boom")); e catch(Exception, result = "ERR: " .. e error); result); f`),
+		expect: is("ERR: boom"),
+	},
+	{
+		id: "L-CATCH-BY-PROTO",
+		claim: "catch matches by proto chain, so custom errors are plain clones",
+		run: (b) => ev(b, `NetErr := Exception clone; r := "none"; e := try(NetErr raise("x")); e catch(NetErr, r = "net") catch(Exception, r = "other"); r`),
+		expect: is("net"),
+	},
+	{
+		id: "L-EFFECT-RESUME",
+		claim: "`withHandler` + `signal` resume the signalling code with the handler's value",
+		run: (b) => ev(b, `Ask := Exception clone; withHandler(Ask, block(e, resume, resume invoke(42)), Ask signal("need a number") + 1)`),
+		expect: is("43"),
+	},
+	{
+		id: "L-ASJSON",
+		claim: "`asJson` serialises Maps, Lists, strings, numbers, booleans and nil",
+		run: (b) => ev(b, `Map clone atPut("items", list(Map clone atPut("q", 2), "a\\"b", nil, true)) asJson`),
+		expect: is('{"items":[{"q":2},"a\\"b",null,true]}'),
+	},
+
+	// ------------------------------------------------------------- concurrency
+	{
+		id: "C-FUTURE-TRANSPARENT",
+		claim: "An @ future is used as the value itself; the first message waits for it",
+		run: (b) => ev(b, `A := Object clone do(double := method(x, x * 2)); f := A @double(21); list(f + 0, A @double(1) + 0)`),
+		expect: is("list(42, 2)"),
+	},
+	{
+		id: "C-NO-AWAIT-ON-FUTURE",
+		claim: "Sending `await` to an @ future fails unless its value is a JS Promise",
+		run: (b) => ev(b, `A := Object clone do(double := method(x, x * 2)); f := A @double(21); f await`),
+		expect: notOk,
+	},
+	{
+		id: "C-ATAT-NEEDS-YIELD",
+		claim: "An @@ message has not run yet if the sender never yields",
+		run: (b) => ev(b, `W := Object clone do(hits := 0; run := method(hits = hits + 1)); W @@run; W hits`),
+		expect: is("0"),
+	},
+	{
+		id: "C-ATAT-YIELD",
+		claim: "An @@ message runs once the sender calls `yield`",
+		run: (b) => ev(b, `W := Object clone do(hits := 0; run := method(hits = hits + 1)); W @@run; yield; W hits`),
+		expect: is("1"),
+	},
+	{
+		id: "C-ACTOR-EXCEPTION",
+		claim: "An exception inside an @ actor is not caught by the caller's try",
+		run: (b) => ev(b, `B := Object clone do(boom := method(Exception raise("inside"))); f := B @boom; e := try(f + 0); if(e isNil, "not caught", "caught: " .. e error)`),
+		expect: (o) => !(o.status === 0 && o.output === "caught: inside") || "the caller's try caught it",
+	},
+	{
+		id: "C-ACTOR-CATCH-INSIDE",
+		claim: "An actor that catches its own error and returns a value works",
+		run: (b) => ev(b, `B := Object clone do(run := method(r := nil; e := try(Exception raise("bad")); e catch(Exception, r = "ERR: " .. e error); r)); f := B @run; f .. ""`),
+		expect: is("ERR: bad"),
+	},
+	{
+		id: "C-JS-AWAIT",
+		claim: "`await` on a JS Promise returns its value",
+		run: (b) => ev(b, `(jsfunction("return Promise.resolve(41)") call await) + 1`),
+		expect: is("42"),
+	},
+	{
+		id: "C-JS-TIMER",
+		claim: "Awaiting a setTimeout Promise lets the JS event loop run and resumes",
+		run: (b) => ev(b, `${delayed(20)} call(5) await`),
+		expect: is("5"),
+	},
+	{
+		id: "C-JS-REJECT",
+		claim: "A rejected JS Promise surfaces as an Io exception at `await`",
+		run: (b) => ev(b, `r := "none"; e := try(jsfunction("return Promise.reject(new Error('db down'))") call await); e catch(Exception, r = "ERR " .. e error); r`),
+		expect: (o) => (o.status === 0 && o.output.includes("db down")) || "want status 0 and output containing 'db down'",
+	},
+	{
+		id: "C-ACTOR-RETURNS-PROMISE",
+		claim: "An actor that returns a JS Promise (the caller awaits it) works",
+		run: (b) => ev(b, `S := Object clone do(work := method(n, ${delayed(20)} call(n))); f := S @work(7); f await`),
+		expect: is("7"),
+	},
+	{
+		id: "C-ACTOR-AWAITS-JS",
+		claim: "An actor that awaits a JS Promise itself silently loses results on its next message",
+		run: (b) => ev(b, `S := Object clone do(work := method(n, ${delayed(20)} call(n) await)); a := S @work(1); c := S @work(2); a + c`),
+		expect: (o) => !(o.status === 0 && o.output === "3") || "it worked (status 0, 3)",
+	},
+	{
+		id: "C-AWAITS-SEQUENTIAL",
+		claim: "Each JS await suspends the whole VM, so awaits run one after another",
+		run: (b) => elapsed(() => ev(b, `p := method(n, ${delayed(150)} call(n) await); p(1) + p(2)`)),
+		expect: (o) => (o.value.output === "3" && o.ms >= 280) || `want 3 after >= 280 ms (two 150 ms waits)`,
+	},
+	{
+		id: "C-START-THEN-AWAIT",
+		claim: "Creating every Promise before awaiting any of them overlaps the waits",
+		run: (b) => elapsed(() => ev(b, `p1 := ${delayed(150)} call(1); p2 := ${delayed(150)} call(2); (p1 await) + (p2 await)`)),
+		expect: (o) => (o.value.output === "3" && o.ms < 280) || `want 3 in < 280 ms`,
+	},
+	{
+		id: "C-ERROR-AFTER-AWAIT-LOST",
+		claim: "An exception that escapes after a JS await is reported as success (status 0), not as an error",
+		run: (b) => ev(b, `jsfunction("return Promise.resolve(1)") call await; Exception raise("after await")`),
+		expect: (o) => o.status === 0 || "it was reported (non-zero status)",
+	},
+	{
+		id: "C-TRY-CATCHES-REJECT",
+		claim: "try catches a rejected await reached through a method, a block or doMessage",
+		run: (b) => ev(b, `R := method(jsfunction("return Promise.reject(new Error('zz'))") call await); g := method(out := list(); bl := block(R); e := try(R); out append(e error); e := try(bl call); out append(e error); e := try(doMessage(message(R))); out append(e error); out size); g`),
+		expect: is("3"),
+	},
+	{
+		id: "C-TRY-LAZY-ARG-MISSES-REJECT",
+		claim: "try around `call evalArgAt(n)` does NOT catch a rejected await in that argument",
+		run: (b) => ev(b, `h := method(out := "none"; e := try(call evalArgAt(0)); e catch(Exception, out = "caught"); out); h(jsfunction("return Promise.reject(new Error('zz'))") call await)`),
+		expect: (o) => !(o.status === 0 && o.output === "caught") || "it was caught",
+	},
+	{
+		id: "C-PROMISE-ALL",
+		claim: "`JS get(\"Promise\") all(list(...)) await` returns a List of results",
+		run: (b) => ev(b, `r := JS get("Promise") all(list(${delayed(20)} call(1), ${delayed(20)} call(2))) await; list(r type, r at(0) + r at(1))`),
+		expect: is('list("List", 3)'),
+	},
+	{
+		id: "B-JS-ZERO-ARG-AUTOCALL",
+		claim: "A 0-arg message to a JSObject calls a function-valued property; use get(\"name\") to read it",
+		run: (b) => ev(b, `list(JS get("Promise") typeof, try(JS Promise) isNil)`),
+		expect: is('list("function", false)'),
+	},
+	{
+		id: "C-PRINTLN-BEFORE-AWAIT",
+		claim: "println output written before an await is dropped from the eval's output",
+		run: (b) => ev(b, `"before" println; jsfunction("return Promise.resolve(1)") call await`),
+		expect: is("1"),
+	},
+
+	// ------------------------------------------------------------------ bridge
+	{
+		id: "B-EVAL-CAN-HANG",
+		claim: "Some evals never return (here: `list(Lobby hasSlot(\"x\"))`) and ioCall has no timeout",
+		timeoutMs: 2000,
+		run: (b) => ev(b, `list(Lobby hasSlot("x"))`),
+		expect: (o) => `it returned ${JSON.stringify(o)}`,
+		expectError: (e) => e.message.startsWith("TIMEOUT") || "want a timeout",
+	},
+	{
+		id: "B-PUBLIC-API",
+		claim: "The package exports loadIo, ioCall, ioEval, closeIo and no `io`/lobby proxy",
+		run: async (b) => Object.keys(b).sort().join(","),
+		expect: (o) => o === "closeIo,ioCall,ioEval,loadIo" || "different export list",
+	},
+	{
+		id: "B-EVAL-STATUS",
+		claim: "ioEval reports an uncaught Io exception as status 1",
+		run: (b) => ev(b, `Exception raise("kaput")`),
+		expect: (o) => (o.status === 1 && o.output.includes("kaput")) || "want status 1 mentioning kaput",
+	},
+	{
+		id: "B-EVAL-INPUT-LIMIT",
+		claim: "One ioEval (and one ioFiles file) must be under 64 KB of source",
+		run: (b) => ev(b, "x := 1\n".repeat(10000)),
+		expect: (o) => o.status === -1 || "want status -1",
+	},
+	{
+		id: "B-CALL-ARGS-AT",
+		claim: "ioCall passes one Map; read fields with `args at(\"key\")`",
+		run: async (b) => {
+			await define(b, `Lobby f := method(args, args at("userId") + 1)`);
+			return b.ioCall("f", { userId: 41 });
+		},
+		expect: (o) => o === "42" || "want \"42\"",
+	},
+	{
+		id: "B-CALL-ARGS-GET",
+		claim: "`args get(\"key\")` (shown in some package docs) does not work on the args Map",
+		run: async (b) => {
+			await define(b, `Lobby f := method(args, args get("userId"))`);
+			return b.ioCall("f", { userId: 41 });
+		},
+		expect: (o) => `it returned ${JSON.stringify(o)}`,
+		expectError: () => true,
+	},
+	{
+		id: "B-CALL-ARG-TYPES",
+		claim: "Top-level args: numbers, booleans and strings arrive as Io values, null and missing keys as nil",
+		run: async (b) => {
+			await define(b, `Lobby f := method(a, list(a at("n") type, a at("ok"), a at("v") isNil, a at("missing") isNil, a at("s") type) asJson)`);
+			return b.ioCall("f", { n: 1, ok: true, v: null, s: "x" });
+		},
+		expect: (o) => o === '["Number",true,true,true,"Sequence"]' || 'want ["Number",true,true,true,"Sequence"]',
+	},
+	{
+		id: "B-CALL-NESTED-ARRAY",
+		claim: "Nested arrays in ioCall args arrive as Io Lists",
+		run: async (b) => {
+			await define(b, `Lobby f := method(args, args at("items") type .. ":" .. args at("items") size)`);
+			return b.ioCall("f", { items: [1, 2, 3] });
+		},
+		expect: (o) => o === "List:3" || "want List:3",
+	},
+	{
+		id: "B-CALL-NESTED-OBJECT",
+		claim: "Nested plain objects in ioCall args arrive as JSObject references: read them with `get`",
+		run: async (b) => {
+			await define(b, `Lobby f := method(args, item := args at("item"); item type .. ":" .. item get("qty"))`);
+			return b.ioCall("f", { item: { qty: 2 } });
+		},
+		expect: (o) => o === "JSObject:2" || "want JSObject:2",
+	},
+	{
+		id: "B-CALL-RETURNS-STRING",
+		claim: "ioCall resolves to a string, never a JS number/object; nil becomes \"\"",
+		run: async (b) => {
+			await define(b, `Lobby f := method(args, 40 + 2); Lobby g := method(args, nil)`);
+			const r = await b.ioCall("f", {});
+			const n = await b.ioCall("g", {});
+			return `${typeof r}:${r}|${JSON.stringify(n)}`;
+		},
+		expect: (o) => o === 'string:42|""' || 'want string:42|""',
+	},
+	{
+		id: "B-CALL-RETURN-JSON",
+		claim: "Returning a Map prints an object dump; return `asJson` and JSON.parse in JS",
+		run: async (b) => {
+			await define(b, `Lobby f := method(args, Map clone atPut("ok", true)); Lobby g := method(args, Map clone atPut("ok", true) asJson)`);
+			return [await b.ioCall("f", {}), await b.ioCall("g", {})];
+		},
+		expect: (o) => (o[0].includes("Map_0x") && o[1] === '{"ok":true}') || "want a Map dump, then {\"ok\":true}",
+	},
+	{
+		id: "B-CALL-PRINTLN-REPLACES",
+		claim: "If an ioCall method prints, the printed text comes back and the return value is lost",
+		run: async (b) => {
+			await define(b, `Lobby f := method(args, "log line" println; "value")`);
+			return b.ioCall("f", {});
+		},
+		expect: (o) => o === "log line" || "want \"log line\"",
+	},
+	{
+		id: "B-LOG-VIA-CONSOLE",
+		claim: "`JS console log(...)` writes to the Node process and does not touch the result",
+		run: async (b) => {
+			await define(b, `Lobby f := method(args, JS console log("[io] handled"); "value")`);
+			return b.ioCall("f", {});
+		},
+		expect: (o) => o === "value" || "want \"value\"",
+	},
+	{
+		id: "B-CALL-ASYNC",
+		claim: "ioCall waits for awaits inside the Io method",
+		run: async (b) => {
+			await define(b, `Lobby f := method(args, ${delayed(10)} call(args at("n") * 2) await)`);
+			return b.ioCall("f", { n: 21 });
+		},
+		expect: (o) => o === "42" || "want \"42\"",
+	},
+	{
+		id: "B-CALL-THROWS",
+		claim: "ioCall rejects when the Io method raises",
+		run: async (b) => {
+			await define(b, `Lobby f := method(args, Exception raise("invalid order"))`);
+			return b.ioCall("f", {});
+		},
+		expect: (o) => `resolved with ${JSON.stringify(o)}`,
+		expectError: (e) => e.message.includes("invalid order") || "error does not mention the Io message",
+	},
+	{
+		id: "B-METHOD-NAME-IS-CODE",
+		claim: "ioCall's method name is pasted into Io source: never pass untrusted text there",
+		run: async (b) => {
+			await define(b, `Lobby f := method(a, "f")`);
+			await b.ioCall(`f(nil); Lobby injected := true; f`, {});
+			return ev(b, `Lobby hasSlot("injected")`);
+		},
+		expect: is("true"),
+	},
+	{
+		id: "B-STATE-PERSISTS",
+		claim: "Lobby state survives between ioCalls on the same worker (no request scope)",
+		run: async (b) => {
+			await define(b, `Lobby hits := 0; Lobby f := method(a, hits = hits + 1)`);
+			await b.ioCall("f");
+			return b.ioCall("f");
+		},
+		expect: (o) => o === "2" || "want \"2\"",
+	},
+	{
+		id: "B-CALLS-SERIAL-PER-WORKER",
+		claim: "One worker runs one call at a time; concurrent ioCalls queue behind each other",
+		run: async (b) => {
+			await define(b, `Lobby f := method(a, ${delayed(100)} call(a at("n")) await)`);
+			return elapsed(() => Promise.all([1, 2, 3].map((n) => b.ioCall("f", { n }))));
+		},
+		expect: (o) => (o.value.join(",") === "1,2,3" && o.ms >= 280) || "want 1,2,3 after >= 280 ms",
+	},
+	{
+		id: "B-WORKERS-ISOLATED",
+		claim: "Each worker is a separate VM: Lobby state is not shared between workers",
+		loadOptions: { workers: 2 },
+		run: async (b) => {
+			const code = `Lobby n := if(Lobby hasSlot("n"), Lobby n + 1, 1); n`;
+			const rs = await Promise.all([1, 2, 3, 4].map(() => b.ioEval(code)));
+			return rs.map((r) => r.output).sort().join(",");
+		},
+		expect: (o) => (o.startsWith("1,1,") && o !== "1,2,3,4") || "want two separate counters (1,1,...)",
+	},
+	{
+		id: "B-EVAL-DEFINES-ONE-WORKER",
+		claim: "With several workers, a definition made by ioEval exists on one worker only",
+		loadOptions: { workers: 2 },
+		run: async (b) => {
+			await define(b, `Lobby f := method(a, "hi")`);
+			const rs = await Promise.allSettled([b.ioCall("f"), b.ioCall("f")]);
+			return rs.map((r) => r.status).sort().join(",");
+		},
+		expect: (o) => o === "fulfilled,rejected" || "want one fulfilled and one rejected",
+	},
+	{
+		id: "B-DEFAULT-WORKERS",
+		claim: "loadIo without options starts two workers (the README says one)",
+		loadOptions: undefined,
+		run: async (b) => {
+			const code = `Lobby n := if(Lobby hasSlot("n"), Lobby n + 1, 1); n`;
+			const rs = await Promise.all([1, 2].map(() => b.ioEval(code)));
+			return rs.map((r) => r.output).sort().join(",");
+		},
+		expect: (o) => o === "1,1" || "both evals hit the same VM",
+	},
+	{
+		id: "B-IOFILES-CWD",
+		claim: "Relative ioFiles paths resolve against process.cwd(); loadIo rejects if missing",
+		loadOptions: { workers: 1, ioFiles: ["io-pack-check-no-such-file.io"] },
+		run: async () => "loaded",
+		expect: () => "loadIo resolved",
+		expectError: (e) => e.message.includes("ENOENT") || "want ENOENT",
+	},
+	{
+		id: "B-JS-GLOBALS",
+		claim: "`JS` reaches the worker's globalThis: `JS Math sqrt(16)`",
+		run: (b) => ev(b, `JS Math sqrt(16)`),
+		expect: is("4"),
+	},
+	{
+		id: "B-MAIN-GLOBALS-INVISIBLE",
+		claim: "Globals set on the main thread are not visible to Io (it runs in a worker)",
+		run: (b) => {
+			globalThis.__ioPackMainOnly = 1;
+			return ev(b, `JS get("__ioPackMainOnly")`);
+		},
+		expect: is("undefined"),
+	},
+	{
+		id: "B-WORKER-IMPORT",
+		claim: "Io can load Node modules inside its worker with a dynamic import()",
+		run: (b) => ev(b, `jsfunction("return import('node:os').then(m => typeof m.hostname)") call await`),
+		expect: is("function"),
+	},
+	{
+		id: "B-IO-LIST-TO-JS",
+		claim: "Io Lists, strings, numbers, booleans and nil arrive in JS as copied JSON-like values",
+		run: (b) => ev(b, `JS JSON stringify(list(1, "a", nil, true, list(2)))`),
+		expect: is('[1,"a",null,true,[2]]'),
+	},
+	{
+		id: "B-IO-MAP-TO-JS",
+		claim: "An Io Map does not arrive in JS as a usable object (JSON.stringify gives {})",
+		run: (b) => ev(b, `JS JSON stringify(Map clone atPut("a", 1))`),
+		expect: is("{}"),
+	},
+	{
+		id: "B-JSOBJECT-API",
+		claim: "JSObject supports get / set / at / call / typeof",
+		run: (b) => ev(b, `o := JS JSON parse("{}"); o set("n", 2); a := JS JSON parse("[5,6]"); list(o get("n"), o typeof, a type, a at(1), JS get("Date") now > 0, jsfunction("return arguments[0] + 1") call(1))`),
+		expect: is('list(2, "object", "List", 6, true, 2)'),
+	},
+	{
+		id: "B-IO-BLOCK-CALLBACK",
+		claim: "An Io block passed to JS is callable as a function",
+		run: (b) => ev(b, `jsfunction("return arguments[0](21)") call(block(x, x * 2))`),
+		expect: is("42"),
+	},
+];

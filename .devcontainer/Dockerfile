@@ -47,7 +47,13 @@ RUN curl https://wasmtime.dev/install.sh -sSf | bash \
 # -----------------------------
 # Io source
 # -----------------------------
-RUN git clone https://github.com/IoLanguage/io.git ${IO_HOME}
+# io-nodejs (npm latest, 0.2.x) drives the VM through io_eval_input/io_resume_eval.
+# Upstream replaced that API with a tick scheduler in cc45e13 (2026-11-16), so
+# newer Io builds break every JS `await` made through io-nodejs. Keep IO_REF at
+# the last compatible commit until io-nodejs supports the new API.
+ARG IO_REF=18646aa32ad90642ac6b7982850a21b6906a9850
+RUN git clone https://github.com/IoLanguage/io.git ${IO_HOME} \
+ && git -C ${IO_HOME} checkout --quiet ${IO_REF}
 
 WORKDIR ${IO_HOME}
 
@@ -72,14 +78,34 @@ RUN make -j$(nproc) CFLAGS="${IO_CFLAGS}"
 RUN make browser CFLAGS="${IO_CFLAGS}"
 
 # -----------------------------
+# io-nodejs bridge (npm dist-tag resolved at build time)
+# -----------------------------
+# Installed as a reference copy for agents and for the language pack checks.
+# Node projects still add it as their own dependency (ESM ignores NODE_PATH).
+ARG IO_NODEJS_VERSION=latest
+ENV IO_NODEJS_HOME=/opt/io-nodejs
+ENV IO_WASM=${IO_HOME}/browser/io_browser.wasm
+RUN mkdir -p ${IO_NODEJS_HOME} \
+ && cd ${IO_NODEJS_HOME} \
+ && npm init -y > /dev/null \
+ && npm install --no-audit --no-fund "@on-the-ground/io-nodejs@${IO_NODEJS_VERSION}"
+
+# -----------------------------
 # Convenience launcher
 # -----------------------------
 RUN printf '#!/bin/bash\nwasmtime /opt/io/build/bin/io_static "$@"\n' > /usr/local/bin/io \
  && chmod +x /usr/local/bin/io
 
-RUN chown -R node:node ${IO_HOME}
+# -----------------------------
+# Io language pack for coding agents (tool-neutral)
+# -----------------------------
+ENV IO_LANGUAGE_PACK=/opt/io-language-pack
+COPY io-language-pack ${IO_LANGUAGE_PACK}
+RUN sh ${IO_LANGUAGE_PACK}/bin/install.sh
 
-COPY entrypoint.sh /entrypoint.sh
+RUN chown -R node:node ${IO_HOME} ${IO_NODEJS_HOME}
+
+COPY .devcontainer/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
 EXPOSE 8000

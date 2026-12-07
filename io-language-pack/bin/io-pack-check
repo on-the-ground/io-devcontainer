@@ -1,0 +1,5 @@
+#!/bin/sh
+# Check the language pack's runtime claims against the installed runtime.
+# Usage: io-pack-check [ID-PREFIX] [--json]
+PACK="${IO_LANGUAGE_PACK:-$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)}"
+exec node "$PACK/checks/run.mjs" "$@"
