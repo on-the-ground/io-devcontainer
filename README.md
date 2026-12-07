@@ -19,6 +19,8 @@ Io is a small, prototype-based language inspired by Smalltalk, Self, and Lisp. E
 | [WASI SDK](https://github.com/WebAssembly/wasi-sdk) v33 | Used to compile Io to WASM |
 | VS Code extensions | C/C++ tools, WebAssembly language support |
 | Node.js / npm | |
+| [`@on-the-ground/io-nodejs`](https://www.npmjs.com/package/@on-the-ground/io-nodejs) | npm `latest` at build time, installed in `/opt/io-nodejs` as a reference copy. The VM is `$IO_WASM` (`/opt/io/browser/io_browser.wasm`) |
+| Io language pack | `/opt/io-language-pack`: rules, checks and examples for coding agents ([io-language-pack/](io-language-pack/README.md)) |
 
 ## Getting started
 
@@ -59,6 +61,40 @@ Io> list(1, 2, 3) select(x, x > 1) println
 ```sh
 io hello.io
 ```
+
+## Io language pack for coding agents
+
+`io-language-pack/` is a tool-neutral knowledge base for agents writing Io or
+io-nodejs code: hard rules, design principles, pitfalls and a runnable example.
+Every runtime claim is backed by an executable check. In the container:
+
+```sh
+cat /opt/io-language-pack/AGENTS.md   # what agents read first
+io-pack-check                         # re-verify every rule on this image's runtime
+io-agent-init                         # point your project's AGENTS.md at the pack
+```
+
+Agent CLIs that read per-user instruction files (Codex, Gemini CLI, Claude Code)
+get a short pointer to the pack at image build. See
+[io-language-pack/README.md](io-language-pack/README.md).
+
+## Building the image
+
+The build context is the repository root:
+
+```sh
+docker build -f .devcontainer/Dockerfile -t joohyungpark/io-devcontainer:latest .
+```
+
+| Build arg | Default | Meaning |
+|---|---|---|
+| `IO_REF` | `18646aa…` | Io commit to build. Upstream `cc45e13` (2026-11-16) and later replaced the VM entry points io-nodejs (0.2.0 to 0.3.0) uses, so every JS `await` through io-nodejs fails there. Move it only together with an io-nodejs that supports the new API |
+| `IO_NODEJS_VERSION` | `latest` | npm version or dist-tag of `@on-the-ground/io-nodejs` |
+| `WASI_SDK_VERSION` | `33` | |
+
+Docker caches the `npm install` layer, so `latest` is resolved at the first build.
+Use `--no-cache` (or a new `IO_NODEJS_VERSION`) to pick up a new release, then run
+`io-pack-check` in the new image.
 
 ## License
 

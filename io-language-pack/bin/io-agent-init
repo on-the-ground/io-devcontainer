@@ -1,0 +1,39 @@
+#!/bin/sh
+# Point the coding agents of the current project at the Io language pack.
+#
+#   io-agent-init            add/refresh an "Io language pack" section in ./AGENTS.md
+#   io-agent-init --vendor   also copy the pack into ./.io-language-pack so the
+#                            project keeps it outside this container (CI, cloud agents)
+set -eu
+
+PACK="${IO_LANGUAGE_PACK:-$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)}"
+VENDOR=0
+[ "${1:-}" = "--vendor" ] && VENDOR=1
+
+where="$PACK"
+if [ "$VENDOR" = 1 ]; then
+	rm -rf ./.io-language-pack
+	mkdir -p ./.io-language-pack
+	cp -R "$PACK/AGENTS.md" "$PACK/README.md" "$PACK/SKILL.md" "$PACK/docs" "$PACK/checks" "$PACK/examples" ./.io-language-pack/
+	[ -f "$PACK/VERSIONS" ] && cp "$PACK/VERSIONS" ./.io-language-pack/
+	where="./.io-language-pack"
+fi
+
+block="$(sed "s#{{PACK}}#$where#g" "$PACK/templates/project-section.md")"
+begin='<!-- io-language-pack:begin -->'
+end='<!-- io-language-pack:end -->'
+
+if [ -f AGENTS.md ] && grep -qF "$begin" AGENTS.md; then
+	tmp="$(mktemp)"
+	awk -v b="$begin" -v e="$end" -v blk="$block" '
+		$0 == b { print blk; skip = 1; next }
+		$0 == e { skip = 0; next }
+		!skip { print }
+	' AGENTS.md > "$tmp"
+	mv "$tmp" AGENTS.md
+	echo "Updated the Io language pack section in AGENTS.md"
+else
+	[ -f AGENTS.md ] && printf '\n' >> AGENTS.md
+	printf '%s\n' "$block" >> AGENTS.md
+	echo "Added the Io language pack section to AGENTS.md"
+fi
