@@ -42,7 +42,7 @@ it.
 | `removeProto` uncertain (note 6) | Works | L-PROTOS-EDIT |
 | `e coroutine backtraceString` (note 2) | Not in this build | (authoring probe) |
 | Io Map → JS object for `JSON.stringify` (upstream Bridge.md) | Arrives unusable (`{}`); send `asJson` | B-IO-MAP-TO-JS |
-| `@@` effectively never runs once JS awaits are involved (note 6 §13) | Awaits alone never run it, and neither does waiting on a newer `@` future (note 7 traced why). It does run on the next explicit `yield`, even after an await | C-ATAT-AWAIT-NO-TURN, C-ATAT-FUTURE-WAIT-NO-TURN, C-ATAT-AWAIT-THEN-YIELD |
+| `@@` effectively never runs once JS awaits are involved (note 6 §13) | Awaits alone never run it, and neither does waiting on a newer `@` future of another actor (note 7 traced why). It runs on the next explicit `yield`, even after an await, or before a later `@` to the same actor | C-ATAT-AWAIT-NO-TURN, C-ATAT-FUTURE-WAIT-NO-TURN, C-ATAT-AWAIT-THEN-YIELD, C-ATAT-SAME-ACTOR-ORDER |
 | JS event loop starvation by long Io loops (notes 3, 4, 5) | Since io-nodejs 0.2.0, Io runs in worker threads: the main thread is not starved; only calls queued on that worker wait | B-CALLS-SERIAL-PER-WORKER |
 | "`@` unless there is a reason not to" (note 4 §7) | Kept as a principle, but this runtime usually supplies the reasons; the pack recommends plain sends in the domain and `@` at effect edges | principles.md §7 |
 | `ioCall` rejects on any Io exception (package docs) | Only when nothing has been awaited; after an await, an escaping error resolves as empty or garbage output | C-ERROR-AFTER-AWAIT-LOST |

@@ -216,9 +216,15 @@ export const cases = [
 	},
 	{
 		id: "C-ATAT-FUTURE-WAIT-NO-TURN",
-		claim: "Waiting on a newer @ future does not run an older queued @@ message",
+		claim: "Waiting on a newer @ future of another actor does not run an older queued @@ message",
 		run: (b) => ev(b, `W := Object clone do(hits := 0; run := method(hits = hits + 1)); W @@run; V := Object clone do(v := method(7)); f := V @v; x := f + 0; x .. " " .. W hits`),
 		expect: is("7 0"),
+	},
+	{
+		id: "C-ATAT-SAME-ACTOR-ORDER",
+		claim: "Waiting on a later @ to the same actor runs its earlier @@ message first",
+		run: (b) => ev(b, `W := Object clone do(hits := 0; run := method(hits = hits + 1); v := method(7)); W @@run; f := W @v; x := f + 0; x .. " " .. W hits`),
+		expect: is("7 1"),
 	},
 	{
 		id: "C-ACTOR-EXCEPTION",

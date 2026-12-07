@@ -41,7 +41,7 @@ Search this page for the symptom you see. Ids in brackets are checks:
 | An actor works once, then later calls return empty | The actor awaits a JS Promise itself [C-ACTOR-AWAITS-JS] | Return the Promise and await in the caller [C-ACTOR-RETURNS-PROMISE] |
 | `try` around an actor result never catches | Exceptions don't cross `@` [C-ACTOR-EXCEPTION] | Catch inside the actor and return an error value [C-ACTOR-CATCH-INSIDE] |
 | `Scheduler: nothing left to resume so we are exiting` | An actor raised and the main coroutine waited on its future | Same as above |
-| `@@` work never happens | The sender never called `yield`. JS awaits and waits on other `@` futures don't count [C-ATAT-NEEDS-YIELD] [C-ATAT-AWAIT-NO-TURN] [C-ATAT-FUTURE-WAIT-NO-TURN] | An explicit `yield` in the sender's loop [C-ATAT-AWAIT-THEN-YIELD], or don't use `@@` for required work |
+| `@@` work never happens | The sender never called `yield`. JS awaits and waits on another actor's `@` future don't count [C-ATAT-NEEDS-YIELD] [C-ATAT-AWAIT-NO-TURN] [C-ATAT-FUTURE-WAIT-NO-TURN] | An explicit `yield` in the sender's loop [C-ATAT-AWAIT-THEN-YIELD], or don't use `@@` for required work |
 | N I/O calls take N × latency | Awaits are sequential [C-AWAITS-SEQUENTIAL] | Create all Promises first, then await [C-START-THEN-AWAIT], or `JS get("Promise") all(list(...)) await` [C-PROMISE-ALL] |
 | `JS Promise all(...)` fails strangely | 0-arg message auto-calls `Promise()` [B-JS-ZERO-ARG-AUTOCALL] | `JS get("Promise") all(...)` |
 | `ioCall` never resolves | A stuck eval: see the hang below, an infinite loop, or a Promise that never settles [B-EVAL-CAN-HANG] | Timeout wrapper, then `closeIo()` + `loadIo()` (`node-bridge.md`) |
