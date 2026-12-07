@@ -84,8 +84,10 @@ you have just shown, by running code, that this runtime behaves differently.
 14. Each JS `await` suspends the whole VM, so awaits run one after another. For
     parallel I/O, create every Promise first and then await them (or await
     `JS get("Promise") all(list(...))`). [C-AWAITS-SEQUENTIAL] [C-START-THEN-AWAIT] [C-PROMISE-ALL]
-15. An `@@` message only runs when the sender yields. Never put work that must
-    happen behind `@@`. [C-ATAT-NEEDS-YIELD] [C-ATAT-YIELD]
+15. An `@@` message only runs at an explicit `yield` in the sender. Awaiting a JS
+    Promise or waiting on another `@` future does not give it a turn. Never put
+    work that must happen behind `@@`. [C-ATAT-NEEDS-YIELD] [C-ATAT-YIELD]
+    [C-ATAT-AWAIT-NO-TURN] [C-ATAT-AWAIT-THEN-YIELD] [C-ATAT-FUTURE-WAIT-NO-TURN]
 
 ### Language traps
 
@@ -134,7 +136,8 @@ you have just shown, by running code, that this runtime behaves differently.
 - For anything that touches the bridge, run it through io-nodejs. See
   `docs/node-bridge.md` § "Running a snippet" for a ten-line script.
 - Re-check a tagged rule with `io-pack-check <ID-or-prefix>`. With `--json` you get
-  machine-readable output.
+  machine-readable output. Exit status: 0 all pass, 1 a claim failed, 2 nothing ran
+  (for example, no id matches what you typed).
 - The image pins Io to a revision io-nodejs supports. Upstream Io after
   `cc45e13` (2026-11-16) replaced the VM entry points io-nodejs uses, and every
   JS `await` through io-nodejs fails on it. Do not "upgrade" Io in this

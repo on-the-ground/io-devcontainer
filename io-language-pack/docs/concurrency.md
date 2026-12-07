@@ -42,13 +42,22 @@ total := f at("total")         // first message to f waits for the result
 
 ## `@@`: fire-and-forget
 
-`obj @@work` queues the message and returns nil. It runs only when the sender gives
-up control (`yield`, or waiting on something). If the sender's eval finishes first,
-the message may run later or never matter. [C-ATAT-NEEDS-YIELD] [C-ATAT-YIELD]
+`obj @@work` queues the message and returns nil. It runs only when the sender
+calls `yield`. Other waits do not give it a turn:
+
+| The sender... | Queued `@@` runs? | Check |
+|---|---|---|
+| does nothing more | no | C-ATAT-NEEDS-YIELD |
+| calls `yield` | yes | C-ATAT-YIELD |
+| `await`s a JS Promise (even a `setTimeout` one) | no: the whole VM suspends, and Io's scheduler does not run | C-ATAT-AWAIT-NO-TURN |
+| `await`s a JS Promise, then calls `yield` | yes, at the `yield` | C-ATAT-AWAIT-THEN-YIELD |
+| waits on a newer `@` future | no: the newer actor is queued in front and runs first | C-ATAT-FUTURE-WAIT-NO-TURN |
+
+If the sender's eval finishes first, the message may run later or never matter.
 
 ```io
 Logger @@flush
-yield                     // gives queued coroutines a turn
+yield                     // the only wait that gives queued coroutines a turn
 ```
 
 Use `@@` only for best-effort background work. A background loop must

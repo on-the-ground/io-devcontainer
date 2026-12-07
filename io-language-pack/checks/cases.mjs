@@ -203,6 +203,24 @@ export const cases = [
 		expect: is("1"),
 	},
 	{
+		id: "C-ATAT-AWAIT-NO-TURN",
+		claim: "Awaiting a JS Promise does not give a queued @@ message a turn",
+		run: (b) => ev(b, `W := Object clone do(hits := 0; run := method(hits = hits + 1)); W @@run; ${delayed(20)} call(1) await; W hits`),
+		expect: is("0"),
+	},
+	{
+		id: "C-ATAT-AWAIT-THEN-YIELD",
+		claim: "After an await, an explicit `yield` runs the queued @@ message",
+		run: (b) => ev(b, `W := Object clone do(hits := 0; run := method(hits = hits + 1)); W @@run; ${delayed(20)} call(1) await; yield; W hits`),
+		expect: is("1"),
+	},
+	{
+		id: "C-ATAT-FUTURE-WAIT-NO-TURN",
+		claim: "Waiting on a newer @ future does not run an older queued @@ message",
+		run: (b) => ev(b, `W := Object clone do(hits := 0; run := method(hits = hits + 1)); W @@run; V := Object clone do(v := method(7)); f := V @v; x := f + 0; x .. " " .. W hits`),
+		expect: is("7 0"),
+	},
+	{
 		id: "C-ACTOR-EXCEPTION",
 		claim: "An exception inside an @ actor is not caught by the caller's try",
 		run: (b) => ev(b, `B := Object clone do(boom := method(Exception raise("inside"))); f := B @boom; e := try(f + 0); if(e isNil, "not caught", "caught: " .. e error)`),

@@ -38,15 +38,33 @@ export async function callIo(name, args, ms = 5000) {
 	}
 }
 
-export async function placeOrder({ sku, qty }) {
-	const decision = await callIo("placeOrder", {
-		sku,
-		qty,
-		stock: db.stock[sku] ?? 0,
-		unitPrice: db.price[sku] ?? 0,
+// Read -> decide (Io) -> apply must be atomic per SKU: ioCall awaits between the
+// read and the write, so two concurrent orders would otherwise decide on the same
+// stock and both succeed. With a real database, use a transaction or a
+// conditional update instead of this in-process lock.
+const skuQueues = new Map();
+function withSkuLock(sku, fn) {
+	const prev = skuQueues.get(sku) ?? Promise.resolve();
+	const run = prev.then(fn);
+	const tail = run.catch(() => {}); // the next order runs even if this one failed
+	skuQueues.set(sku, tail);
+	tail.then(() => {
+		if (skuQueues.get(sku) === tail) skuQueues.delete(sku);
 	});
-	if (decision.ok) db.stock[sku] -= decision.value.reserve.qty; // apply the command
-	return decision;
+	return run;
+}
+
+export function placeOrder({ sku, qty }) {
+	return withSkuLock(sku, async () => {
+		const decision = await callIo("placeOrder", {
+			sku,
+			qty,
+			stock: db.stock[sku] ?? 0,
+			unitPrice: db.price[sku] ?? 0,
+		});
+		if (decision.ok) db.stock[sku] -= decision.value.reserve.qty; // apply the command
+		return decision;
+	});
 }
 
 export async function start(port = 3000) {

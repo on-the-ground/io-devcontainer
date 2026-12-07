@@ -63,6 +63,12 @@ JS: load order + stock from DB  ->  ioCall("placeOrder", {...})  ->  Io decides
 JS: <- {"ok":true,"reserve":[...],"events":[...]}  ->  JS writes to DB, publishes events
 ```
 
+The read, the Io decision and the write must be **atomic per aggregate**. `ioCall`
+awaits between the read and the write, and other requests run in that gap. Without
+a guard, two orders can both see the same stock and both succeed. Use a
+transaction, a conditional update (`... WHERE stock >= qty`), or a per-key lock in
+the adapter (`examples/orders/server.mjs`).
+
 Why this is the default here. These are verified constraints, not taste:
 
 - Io runs in a worker thread and cannot see main-thread objects (DB pools, clients).

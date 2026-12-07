@@ -12,7 +12,8 @@
 //   IO_NODEJS_HOME   dir holding node_modules/@on-the-ground/io-nodejs
 //                    (default /opt/io-nodejs; falls back to normal resolution)
 //
-// Exit code: 0 if every case passed, 1 otherwise.
+// Exit code: 0 if every case passed, 1 if any failed, 2 if nothing could run
+// (no case id starts with the given prefix, or the runtime is missing).
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -63,8 +64,13 @@ async function main() {
 		console.error(`io_browser.wasm not found at ${WASM} (set IO_WASM)`);
 		process.exit(2);
 	}
-	const bridge = await importBridge();
 	const selected = cases.filter((c) => !prefix || c.id.startsWith(prefix));
+	if (selected.length === 0) {
+		// A typo in a check id must not read as "all claims hold".
+		console.error(`io-pack-check: no check id starts with "${prefix}" (ids are listed in ${new URL("./cases.mjs", import.meta.url).pathname})`);
+		process.exit(2);
+	}
+	const bridge = await importBridge();
 	const results = [];
 	for (const c of selected) {
 		const r = await runCase(bridge, c);

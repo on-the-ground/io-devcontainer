@@ -10,11 +10,16 @@ const post = async (body) => {
 };
 
 try {
-	let r = await post({ sku: "A-1", qty: 3 });
-	assert.equal(r.status, 200);
-	assert.deepEqual(r.body.value, { sku: "A-1", qty: 3, total: 108, discount: 12, reserve: { sku: "A-1", qty: 3 } });
+	// Two concurrent orders for 3 of the 5 units: exactly one may succeed.
+	const both = await Promise.all([post({ sku: "A-1", qty: 3 }), post({ sku: "A-1", qty: 3 })]);
+	const won = both.filter((x) => x.status === 200);
+	const lost = both.filter((x) => x.status === 422);
+	assert.equal(won.length, 1, `want one success, got ${JSON.stringify(both)}`);
+	assert.equal(lost.length, 1, `want one stock rejection, got ${JSON.stringify(both)}`);
+	assert.deepEqual(won[0].body.value, { sku: "A-1", qty: 3, total: 108, discount: 12, reserve: { sku: "A-1", qty: 3 } });
+	assert.equal(lost[0].body.error, "only 2 left");
 
-	r = await post({ sku: "A-1", qty: 3 }); // only 2 left now
+	let r = await post({ sku: "A-1", qty: 3 }); // still only 2 left
 	assert.equal(r.status, 422);
 	assert.equal(r.body.error, "only 2 left");
 
