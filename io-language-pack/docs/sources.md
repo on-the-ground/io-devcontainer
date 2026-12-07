@@ -5,7 +5,7 @@
 | Source | Used for |
 |---|---|
 | `on-the-ground/iolang-lesson-learned`, `lesson_learned_1.md` … `_8.md` (8 working sessions) | Principles, rationale, and the first draft of every rule |
-| `@on-the-ground/io-nodejs` (npm `latest`, verified on 0.2.0): `bridge.mjs`, `_bridge.mjs`, `bridge.d.ts`, README | Bridge API and its behaviour |
+| `@on-the-ground/io-nodejs` (npm `latest`, verified on 0.3.0): `bridge.mjs`, `_bridge.mjs`, `bridge.d.ts`, README | Bridge API and its behaviour |
 | Upstream Io (`IoLanguage/io`), `agents/wasm/Bridge.md`, `llms-full.txt`, commit history | Value mapping, JSObject API, runtime versions |
 | Runs on the pinned runtime (`checks/cases.mjs`, probes during authoring) | Final say on every tagged rule |
 
@@ -24,7 +24,7 @@ Mapping from notes to docs:
 
 ## Corrections to the notes and package docs
 
-Every item was observed on Io `18646aa` + io-nodejs 0.2.0. The check id reproduces
+Every item was observed on Io `18646aa` + io-nodejs 0.3.0 (and earlier on 0.2.0). The check id reproduces
 it.
 
 | Earlier claim | Observed | Check |
@@ -35,7 +35,7 @@ it.
 | io-nodejs README: actor `await` fails because of a "second scheduler hop" | The visible failure is mostly `await` sent to a non-Promise future; the lasting hazard is the lost results above. The README's rule (actors return Promises) stands | C-NO-AWAIT-ON-FUTURE, C-ACTOR-RETURNS-PROMISE |
 | `println` output and return value are concatenated (note 8 §9) | Printed text replaces the value; text printed before an await is dropped (note 1 §6 was right about the latter) | B-CALL-PRINTLN-REPLACES, C-PRINTLN-BEFORE-AWAIT |
 | Catch results must go through a Lobby slot (notes 1, 3) | A local of the enclosing method works | L-CATCH-ASSIGN-LOCAL |
-| Use `io.lobby.method()` from JS (note 1 §3) | Not exported in io-nodejs 0.2.x; `ioCall` replaced it (note 4 already flagged it) | B-PUBLIC-API |
+| Use `io.lobby.method()` from JS (note 1 §3) | Not exported since io-nodejs 0.2.0; `ioCall` replaced it (note 4 already flagged it) | B-PUBLIC-API |
 | `args get("key")` (io-nodejs README and `bridge.d.ts`) | Fails; `args at("key")` (as in `_bridge.d.ts`) | B-CALL-ARGS-AT, B-CALL-ARGS-GET |
 | `loadIo` default `workers: 1` (README, `bridge.d.ts`) | Code default is 2 | B-DEFAULT-WORKERS |
 | `respondsTo` for contract checks (notes 3, 6) | Not in this build; use `hasSlot` | L-NO-RESPONDSTO |
@@ -43,7 +43,7 @@ it.
 | `e coroutine backtraceString` (note 2) | Not in this build | (authoring probe) |
 | Io Map → JS object for `JSON.stringify` (upstream Bridge.md) | Arrives unusable (`{}`); send `asJson` | B-IO-MAP-TO-JS |
 | `@@` effectively never runs once JS awaits are involved (note 6 §13) | It runs on the next explicit `yield`, even after an await | C-ATAT-YIELD |
-| JS event loop starvation by long Io loops (notes 3, 4, 5) | With io-nodejs 0.2.x, Io runs in worker threads: the main thread is not starved; only calls queued on that worker wait | B-CALLS-SERIAL-PER-WORKER |
+| JS event loop starvation by long Io loops (notes 3, 4, 5) | Since io-nodejs 0.2.0, Io runs in worker threads: the main thread is not starved; only calls queued on that worker wait | B-CALLS-SERIAL-PER-WORKER |
 | "`@` unless there is a reason not to" (note 4 §7) | Kept as a principle, but this runtime usually supplies the reasons; the pack recommends plain sends in the domain and `@` at effect edges | principles.md §7 |
 | `ioCall` rejects on any Io exception (package docs) | Only when nothing has been awaited; after an await, an escaping error resolves as empty or garbage output | C-ERROR-AFTER-AWAIT-LOST |
 
@@ -64,10 +64,10 @@ New findings while verifying (not in the notes):
 | Component | Verified | Notes |
 |---|---|---|
 | Io | `18646aa32ad90642ac6b7982850a21b6906a9850` (2026-11-16) | Last commit before `cc45e13` "Browser scheduler" |
-| `@on-the-ground/io-nodejs` | 0.2.0 (npm `latest`, published 2026-05-26) | The GitHub repo shows 0.1.0; npm is ahead |
+| `@on-the-ground/io-nodejs` | 0.3.0 (npm `latest`, published 2026-12-07; GitHub `main` 364ede1) | Same code as 0.2.0 (2026-05-26, GitHub 2a39539): the release only bumps `package.json`. The worker pool, `closeIo` and output stripping arrived in 0.2.0 |
 | Node.js | 24 (devcontainer base image) | |
 
-With Io at `cc45e13` or later, io-nodejs 0.2.0 throws
+With Io at `cc45e13` or later, io-nodejs 0.3.0 (like 0.2.0) throws
 `wasm.exports.io_resume_eval is not a function` on every JS `await` (every check
 that awaits a Promise fails). The image therefore pins Io with the `IO_REF` build argument. Upstream
 also publishes its own Node/browser package, `@iolanguage/io`, built for the new

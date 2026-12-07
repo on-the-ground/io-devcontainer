@@ -10,7 +10,7 @@ Io has two separate ways to "wait", and most bugs come from mixing them up.
 | JS event loop runs meanwhile | no | yes |
 
 Everything below was verified on the pinned runtime (Io `18646aa` + io-nodejs
-0.2.x). Upstream Io changed this model after `cc45e13` (see "Runtime versions").
+0.3.0). Upstream Io changed this model after `cc45e13` (see "Runtime versions").
 
 ## Coroutines and the scheduler
 
@@ -139,7 +139,7 @@ Lobby yieldToJs := method(
 )
 ```
 
-- With io-nodejs 0.2.x, Io runs in worker threads, so a long Io computation cannot
+- With io-nodejs 0.2.0 and later, Io runs in worker threads, so a long Io computation cannot
   starve the main thread. You need `yieldToJs` only when Io code itself depends on
   JS callbacks that run in its own worker.
 - `js-yielder.io` (shipped with io-nodejs) defines a `JSYielder` that reschedules
@@ -168,5 +168,5 @@ Upstream commit `cc45e13` (2026-11-16) replaced it with a tick scheduler:
 coroutines park on futures, many awaits can be pending at once, and `@` work and
 `wait` run inside the JS event loop. That fixes several limits above (sequential
 awaits, `@@` starvation, the lone suspended coroutine). It also removes
-`io_resume_eval`, so io-nodejs 0.2.x fails on every `await`. If you move to a newer
+`io_resume_eval`, so io-nodejs 0.3.0 (and 0.2.0) fails on every `await`. If you move to a newer
 Io, re-run `io-pack-check` and expect the C-* rules to change.

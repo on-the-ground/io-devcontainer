@@ -88,7 +88,7 @@ docker build -f .devcontainer/Dockerfile -t joohyungpark/io-devcontainer:latest 
 
 | Build arg | Default | Meaning |
 |---|---|---|
-| `IO_REF` | `18646aa…` | Io commit to build. Upstream `cc45e13` (2026-11-16) and later replaced the VM entry points io-nodejs 0.2.x uses, so every JS `await` through io-nodejs fails there. Move it only together with an io-nodejs that supports the new API |
+| `IO_REF` | `18646aa…` | Io commit to build. Upstream `cc45e13` (2026-11-16) and later replaced the VM entry points io-nodejs (0.2.0 to 0.3.0) uses, so every JS `await` through io-nodejs fails there. Move it only together with an io-nodejs that supports the new API |
 | `IO_NODEJS_VERSION` | `latest` | npm version or dist-tag of `@on-the-ground/io-nodejs` |
 | `WASI_SDK_VERSION` | `33` | |
 

@@ -47,7 +47,7 @@ RUN curl https://wasmtime.dev/install.sh -sSf | bash \
 # -----------------------------
 # Io source
 # -----------------------------
-# io-nodejs (npm latest, 0.2.x) drives the VM through io_eval_input/io_resume_eval.
+# io-nodejs (npm latest, 0.3.0) drives the VM through io_eval_input/io_resume_eval.
 # Upstream replaced that API with a tick scheduler in cc45e13 (2026-11-16), so
 # newer Io builds break every JS `await` made through io-nodejs. Keep IO_REF at
 # the last compatible commit until io-nodejs supports the new API.

@@ -53,7 +53,7 @@ io-pack-check --json       # for tools
 node examples/orders/test.mjs
 ```
 
-The pack was verified on Io `18646aa` + io-nodejs 0.2.0. The image installs
+The pack was verified on Io `18646aa` + io-nodejs 0.3.0. The image installs
 io-nodejs from the npm `latest` tag at build time. If a newer release changes
 behaviour, `io-pack-check` shows which rules went stale.
 

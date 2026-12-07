@@ -65,7 +65,7 @@ Search this page for the symptom you see. Ids in brackets are checks:
 - `result await` on an `@` future: use the value. [C-NO-AWAIT-ON-FUTURE]
 - "println output and the return value are joined": the println text *replaces*
   the value. [B-CALL-PRINTLN-REPLACES]
-- `io.lobby.method()` from JS: not exported by io-nodejs 0.2.x. [B-PUBLIC-API]
+- `io.lobby.method()` from JS: not exported by io-nodejs (since 0.2.0). [B-PUBLIC-API]
 - `args get("key")` (package README): use `at`. [B-CALL-ARGS-GET]
 - `respondsTo`: does not exist in this build. [L-NO-RESPONDSTO]
 - `e coroutine backtraceString`: does not exist in this build.

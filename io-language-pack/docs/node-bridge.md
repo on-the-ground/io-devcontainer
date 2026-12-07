@@ -1,6 +1,7 @@
 # Embedding Io in Node.js with `@on-the-ground/io-nodejs`
 
-Applies to io-nodejs 0.2.x, the npm `latest` when this was verified. In this image
+Applies to io-nodejs 0.3.0, the npm `latest` when this was verified (its code is
+the same as 0.2.0, so 0.2.0 behaves the same). In this image
 a reference copy lives in `/opt/io-nodejs`, and the VM is
 `$IO_WASM` (`/opt/io/browser/io_browser.wasm`). Your project still installs the
 package itself: `npm install @on-the-ground/io-nodejs`.
@@ -8,7 +9,7 @@ package itself: `npm install @on-the-ground/io-nodejs`.
 ## API
 
 The package exports exactly `loadIo`, `ioCall`, `ioEval`, `closeIo`. [B-PUBLIC-API]
-There is no `io.lobby` proxy in 0.2.x. Older notes and the 0.1 README describe one.
+There is no `io.lobby` proxy since 0.2.0. Older notes and the 0.1 README describe one.
 
 | Call | Does | Notes |
 |---|---|---|

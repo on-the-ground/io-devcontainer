@@ -8,7 +8,7 @@ The rules below were checked on a real runtime. Each runtime-dependent rule
 carries a check id such as `[C-NO-AWAIT-ON-FUTURE]`. `io-pack-check <ID>` runs that
 check again on the runtime installed here.
 
-- Verified on: Io `18646aa` (2026-11-16) + `@on-the-ground/io-nodejs` 0.2.0, Node 24.
+- Verified on: Io `18646aa` (2026-11-16) + `@on-the-ground/io-nodejs` 0.3.0, Node 24.
 - Installed here: `cat /opt/io-language-pack/VERSIONS`. If the versions differ,
   run `io-pack-check` (about 1 minute) before you rely on a tagged rule.
   **When a check fails, trust what you observe, not this text,** and tell the
