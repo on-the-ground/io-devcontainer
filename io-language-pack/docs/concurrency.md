@@ -42,8 +42,9 @@ total := f at("total")         // first message to f waits for the result
 
 ## `@@`: fire-and-forget
 
-`obj @@work` queues the message and returns nil. It needs the scheduler to give
-it a turn, and most waits do not:
+`obj @@work` queues the message and returns nil. When the sender waits on
+another actor's `@` future, whether the `@@` runs before that future resolves
+depends on the scheduler's queue:
 
 | The sender... | Queued `@@` runs? | Check |
 |---|---|---|
@@ -51,14 +52,15 @@ it a turn, and most waits do not:
 | calls `yield` | yes | C-ATAT-YIELD |
 | `await`s a JS Promise (even a `setTimeout` one) | no: the whole VM suspends, and Io's scheduler does not run | C-ATAT-AWAIT-NO-TURN |
 | `await`s a JS Promise, then calls `yield` | yes, at the `yield` | C-ATAT-AWAIT-THEN-YIELD |
-| waits on a newer `@` future of a **different** actor | no: the newer actor is queued in front and runs first | C-ATAT-FUTURE-WAIT-NO-TURN |
+| waits on a later `@` that schedules a **different** actor with an empty mailbox | no in this case: the scheduler puts that actor at the front of the queue | C-ATAT-FUTURE-WAIT-NO-TURN |
+| waits on a later `@` to a **different** actor that was already queued before the `@@` send | yes in this case: the later send leaves that actor's coroutine in its scheduler position | C-ATAT-ALREADY-QUEUED-ACTOR |
 | waits on a newer `@` future of the **same** actor | yes: the actor's mailbox runs in order, so the earlier `@@` runs before the `@` it waits on | C-ATAT-SAME-ACTOR-ORDER |
 
 If the sender's eval finishes first, the message may run later or never matter.
 
 ```io
 Logger @@flush
-yield                     // gives every queued coroutine a turn
+yield                     // lets the scheduler run queued work
 ```
 
 Use `@@` only for best-effort background work. A background loop must

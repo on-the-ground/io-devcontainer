@@ -84,12 +84,14 @@ you have just shown, by running code, that this runtime behaves differently.
 14. Each JS `await` suspends the whole VM, so awaits run one after another. For
     parallel I/O, create every Promise first and then await them (or await
     `JS get("Promise") all(list(...))`). [C-AWAITS-SEQUENTIAL] [C-START-THEN-AWAIT] [C-PROMISE-ALL]
-15. A queued `@@` message runs when the sender calls `yield`. Awaiting a JS
-    Promise does not give it a turn, nor does waiting on another actor's `@`
-    future. A later `@` to the *same* actor does run it first (one mailbox, in
-    order). Never put work that must happen behind `@@`. [C-ATAT-NEEDS-YIELD]
+15. An explicit `yield` gives queued `@@` work a chance to run. Awaiting a JS
+    Promise suspends the VM. When you wait on another actor's `@` future, the
+    order depends on which coroutines were already queued. If you wait on a later
+    `@` to the same actor, its earlier `@@` runs first because its mailbox is
+    processed in order. Use `@@` only for best-effort work. [C-ATAT-NEEDS-YIELD]
     [C-ATAT-YIELD] [C-ATAT-AWAIT-NO-TURN] [C-ATAT-AWAIT-THEN-YIELD]
-    [C-ATAT-FUTURE-WAIT-NO-TURN] [C-ATAT-SAME-ACTOR-ORDER]
+    [C-ATAT-FUTURE-WAIT-NO-TURN] [C-ATAT-ALREADY-QUEUED-ACTOR]
+    [C-ATAT-SAME-ACTOR-ORDER]
 
 ### Language traps
 

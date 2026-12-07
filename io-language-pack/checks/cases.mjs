@@ -216,9 +216,21 @@ export const cases = [
 	},
 	{
 		id: "C-ATAT-FUTURE-WAIT-NO-TURN",
-		claim: "Waiting on a newer @ future of another actor does not run an older queued @@ message",
+		claim: "A newly scheduled actor can return its @ result before another actor runs its queued @@",
 		run: (b) => ev(b, `W := Object clone do(hits := 0; run := method(hits = hits + 1)); W @@run; V := Object clone do(v := method(7)); f := V @v; x := f + 0; x .. " " .. W hits`),
 		expect: is("7 0"),
+	},
+	{
+		id: "C-ATAT-ALREADY-QUEUED-ACTOR",
+		claim: "Waiting on an already queued actor can let another actor run its queued @@",
+		run: (b) => ev(b, `W := Object clone do(hits := 0; run := method(hits = hits + 1))
+			V := Object clone do(v := method(7))
+			V @@v
+			W @@run
+			f := V @v
+			x := f + 0
+			x .. " " .. W hits`),
+		expect: is("7 1"),
 	},
 	{
 		id: "C-ATAT-SAME-ACTOR-ORDER",

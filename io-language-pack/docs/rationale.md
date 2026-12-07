@@ -87,9 +87,10 @@ workers (separate VMs).
 ## Cooperative scheduling, object-owned lifecycles
 
 Coroutines switch only when they yield or wait. There is no preemption, which is
-why `@@` needs yields and long loops must cooperate. Cancellation is also
-cooperative, and it follows *object ownership*, not the call stack: a task stops
-when the scope object it belongs to says so (compare Go's `context`, which follows
+why explicit yields give queued `@@` work a chance to run and long loops must
+cooperate. Cancellation is also cooperative, and it follows *object ownership*,
+not the call stack: a task stops when the scope object it belongs to says so
+(compare Go's `context`, which follows
 the call chain, and Erlang supervisors, which follow ownership). The same
 isolation that makes coroutines safe stops effect handlers (`withHandler`) and
 exceptions from crossing into actors on their own. Context must be passed

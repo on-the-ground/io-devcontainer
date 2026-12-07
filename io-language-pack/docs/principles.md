@@ -135,7 +135,7 @@ Lobby placeOrder := method(args,
 
 The original notes said "use `@` unless there is a reason not to". On this
 runtime the reasons usually apply: `@` loses exceptions, futures must not get
-`await`, actors must not await JS, and `@@` needs explicit yields. So:
+`await`, actors must not await JS, and queued `@@` work depends on the scheduler. So:
 
 - Domain-to-domain collaboration uses ordinary synchronous sends.
 - Use `@` when you want independent work to overlap. In practice that means
