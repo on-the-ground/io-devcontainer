@@ -746,12 +746,23 @@ export const cases = [
 	},
 	{
 		id: "B-NO-WAIT-IN-JS-SYNC-CALLBACK",
-		claim: "An Io block that JS runs during an Io-to-JS call cannot wait, whether JS uses its result (Array map) or not (an EventEmitter listener run by emit); the error reads `JS error in call`",
-		run: async (b) => [
-			await ev(b, `jsfunction("return [3, 1, 2].map(arguments[0])") call(block(x, wait(0.001); x))`),
-			await ev(b, `jsfunction("const e = new (process.getBuiltinModule('node:events').EventEmitter)(); e.on('x', arguments[0]); e.emit('x'); return 1") call(block(wait(0.001); nil))`),
-		].map(r => r.status === 1 && r.output.includes("JS error in call")),
-		expect: (o) => o.every(Boolean) || `want an Io exception from each JS call, got ${JSON.stringify(o)}`,
+		claim: "An Io block that JS runs during an Io-to-JS call cannot wait, whether JS uses its result (Array map) or not (an EventEmitter listener run by emit); the same blocks without the wait succeed, and the error reads `JS error in call`",
+		run: async (b) => {
+			// The listener wraps the block: EventEmitter calls listeners with .apply, which the
+			// Io block proxy does not support, so passing the block directly fails even without a wait.
+			const viaMap = (body) => `jsfunction("return [3, 1, 2].map(arguments[0])") call(block(x, ${body}x))`;
+			const viaEmit = (body) => `Lobby heard := false
+				jsfunction("const e = new (process.getBuiltinModule('node:events').EventEmitter)(); const f = arguments[0]; e.on('x', () => f()); e.emit('x'); return 1") call(block(${body}Lobby heard = true))
+				Lobby heard`;
+			const fails = (r) => r.status === 1 && r.output.includes("JS error in call");
+			return {
+				mapControl: (await ev(b, viaMap(""))).output === "list(3, 1, 2)",
+				emitControl: (await ev(b, viaEmit(""))).output === "true",
+				mapWaits: fails(await ev(b, viaMap("wait(0.001); "))),
+				emitWaits: fails(await ev(b, viaEmit("wait(0.001); "))),
+			};
+		},
+		expect: (o) => Object.values(o).every(Boolean) || `want both controls to succeed and both waits to fail, got ${JSON.stringify(o)}`,
 	},
 	{
 		id: "B-JS-ASYNC-CALLBACK-CAN-WAIT",

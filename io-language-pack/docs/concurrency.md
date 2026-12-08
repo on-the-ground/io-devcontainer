@@ -149,7 +149,10 @@ Recheck this table when the runtime version changes.
 - At the JS boundary, what matters is whether JS runs the block while an
   Io-to-JS call is still on the stack, not whether JS uses its result. An
   `Array` `map` callback and an `EventEmitter` listener that `emit()` runs
-  during the call both fail; the error reads `JS error in call`. A block that
+  during the call both fail; the error reads `JS error in call`. (Register the
+  listener as `() => f()`: `EventEmitter` calls listeners with `.apply`, which an
+  Io block proxy does not support, so a block passed directly fails even
+  without a wait.) A block that
   JS runs later, from a timer, can wait. [B-NO-WAIT-IN-JS-SYNC-CALLBACK]
   [B-JS-ASYNC-CALLBACK-CAN-WAIT]
 - `timeSlice` cannot interrupt a loop inside a comparator. For a foreground
