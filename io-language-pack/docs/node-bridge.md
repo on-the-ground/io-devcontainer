@@ -131,6 +131,11 @@ caller and the background job retains its slot until it finishes. Await
 `closeIo()` before creating a fresh pool. [B-FOREGROUND-TIMEOUT]
 [B-CONCURRENT-CALLS-PER-WORKER] [B-CLOSE-REJECTS-JOBS]
 
+With a positive `timeSlice`, a deadline interrupts an endless loop and the
+worker keeps its state. A loop inside a `sortBy` comparator cannot be
+interrupted, so the deadline replaces that worker and its Lobby state is lost.
+[B-TIMEOUT-INTERRUPTS-SLICED-LOOP] [B-TIMEOUT-REPLACES-WORKER-IN-SORT]
+
 ## HTTP adapter skeleton
 
 ```js

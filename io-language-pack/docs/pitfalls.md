@@ -41,6 +41,10 @@ Search this page for the symptom you see. Ids in brackets are checks:
 | `try` around an actor result never catches | Exceptions don't cross `@` [C-ACTOR-EXCEPTION] | Catch inside the actor and return an error value [C-ACTOR-CATCH-INSIDE] |
 | `Scheduler: nothing left to resume so we are exiting` | An actor raised and the main coroutine waited on its future | Same as above |
 | Queued `@@` work has not started | The sender has yet to give the actor a turn. Yielding or awaiting a pending JS Promise can give it one [C-ATAT-NEEDS-YIELD] [C-ATAT-YIELD] [C-ATAT-RUNS-DURING-AWAIT] | Use `@` and wait for the result when the work must finish |
+| `can't wait or switch coroutines here` | A `sortBy`/`sortInPlaceBy` comparator waited: `wait`, `yield`, a JS await or an unready `@` future [C-NO-WAIT-IN-SORT] | Load and await first, then sort plain values (`concurrency.md`, "Where a coroutine cannot wait") [C-SORT-SYNC-COMPARATOR] |
+| A sort fails on the first request only | A getter in the comparator loads on first use [C-LAZY-GETTER-IN-SORT] | Warm the values before sorting |
+| `JS error in call` from an Io block passed to JS | JS called the block synchronously and it waited [B-NO-WAIT-IN-JS-SYNC-CALLBACK] | Await in Io before or after the JS call; a block run by a timer can wait [B-JS-ASYNC-CALLBACK-CAN-WAIT] |
+| `Scheduler: nothing left to resume so we are exiting` after a caught error | The eval caught a `can't wait` error and awaited later [C-CAUGHT-CANT-WAIT-BREAKS-EVAL] | Do not catch it and continue; fix the waiting callback |
 | N I/O calls take N × latency | Awaits are sequential [C-AWAITS-SEQUENTIAL] | Create all Promises first, then await [C-START-THEN-AWAIT], or `JS get("Promise") all(list(...)) await` [C-PROMISE-ALL] |
 | `JS Promise all(...)` fails strangely | 0-arg message auto-calls `Promise()` [B-JS-ZERO-ARG-AUTOCALL] | `JS get("Promise") all(...)` |
 | `ioCall` waits on a Promise that never settles or runs an infinite loop | The job has no deadline | Set `timeoutMs` and a positive `timeSlice` in `loadIo` [B-FOREGROUND-TIMEOUT] [B-TIME-SLICE] |
