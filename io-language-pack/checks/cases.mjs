@@ -622,6 +622,84 @@ export const cases = [
 		expect: (o) => (o.code === "ERR_IO_TIMEOUT" && o.kept === "false") || "want a timeout and a fresh VM",
 	},
 	{
+		id: "B-CONCURRENT-TIMEOUT-KEEPS-WORKER",
+		claim: "With concurrency above 1, a timed-out call that keeps no job waiting leaves a responsive worker and its state in place",
+		loadOptions: { workers: 1, concurrency: 2, timeoutMs: 300 },
+		run: async (b) => {
+			await define(b, `Lobby marker := "kept"; Lobby parked := method(a, jsfunction("return new Promise(() => {})") call await)
+				Lobby recall := method(a, if(Lobby hasLocalSlot("marker"), Lobby marker, "missing"))`);
+			const code = await b.ioCall("parked").then(() => "resolved", e => e.code);
+			await new Promise(r => setTimeout(r, 400));
+			// An unkeyed ioCall uses the free slot; an ioEval would wait for the parked call.
+			return { code, recall: await b.ioCall("recall") };
+		},
+		expect: (o) => (o.code === "ERR_IO_TIMEOUT" && o.recall === "kept") || `want a timeout on the same VM, got ${JSON.stringify(o)}`,
+	},
+	{
+		id: "B-CONCURRENT-TIMEOUT-UNBLOCKS-QUEUE",
+		claim: "A timed-out concurrent call that keeps a same-key call or an ioEval waiting for another timeoutMs gets its worker replaced; the queued jobs then run on a fresh VM",
+		loadOptions: { workers: 1, concurrency: 2, timeoutMs: 300 },
+		run: async (b) => {
+			await define(b, `Lobby marker := 1; Lobby parked := method(a, jsfunction("return new Promise(() => {})") call await); Lobby recall := method(a, "kept")`);
+			const code = await b.ioCall("parked", {}, { key: "A" }).then(() => "resolved", e => e.code);
+			const [sameKey, evaluation] = await Promise.all([
+				b.ioCall("recall", {}, { key: "A" }).catch(e => e.message),
+				b.ioEval(`Lobby hasLocalSlot("marker")`),
+			]);
+			return { code, sameKey, evaluation: evaluation.output };
+		},
+		expect: (o) => (o.code === "ERR_IO_TIMEOUT" && o.sameKey.includes("Unknown") && o.evaluation === "false") || `want both queued jobs to run on a fresh VM, got ${JSON.stringify(o)}`,
+	},
+	{
+		id: "B-CONCURRENT-TIMEOUT-REPLACES-BLOCKED-WORKER",
+		claim: "With concurrency above 1, a worker blocked in a sortBy comparator does not answer the liveness check after a deadline: it is replaced and its other calls reject",
+		loadOptions: { workers: 1, concurrency: 2, timeoutMs: 600, timeSlice: 20 },
+		run: async (b) => {
+			await define(b, `Lobby stuck := method(a, list(2, 1) sortBy(block(x, y, loop(nil); x < y))); Lobby recall := method(a, "kept")`);
+			const stuck = b.ioCall("stuck").then(() => "resolved", e => e.code);
+			await new Promise(r => setTimeout(r, 300));
+			// Dispatched to the blocked worker; replaced before its own deadline.
+			const other = await b.ioCall("recall").then(() => "resolved", e => e.message);
+			// The replacement is a fresh VM, without the definitions made by ioEval.
+			return { stuck: await stuck, other, after: await b.ioCall("recall").catch(e => e.message) };
+		},
+		expect: (o) => (o.stuck === "ERR_IO_TIMEOUT" && o.other.includes("did not respond") && o.after.includes("Unknown")) || `want a timeout, a replaced worker and a fresh VM, got ${JSON.stringify(o)}`,
+	},
+	{
+		id: "B-REPLACED-WORKER-HOLDS-KEY",
+		claim: "A same-key call waits until a replaced worker has exited, even when a synchronous host call (spawnSync) outlives terminate()",
+		loadOptions: { workers: 1, concurrency: 2, timeoutMs: 500, timeSlice: 20 },
+		run: async (b) => {
+			const { mkdtempSync, readFileSync } = await import("node:fs");
+			const { tmpdir } = await import("node:os");
+			const { join } = await import("node:path");
+			const file = join(mkdtempSync(join(tmpdir(), "io-pack-")), "finished");
+			const script = `setTimeout(() => require("fs").writeFileSync(${JSON.stringify(file)}, String(Date.now())), 1000)`;
+			await define(b, `Lobby blockHost := method(a, jsfunction("process.getBuiltinModule('node:child_process').spawnSync(process.execPath, ['-e', arguments[0]]); return 1") call(a at("script"))); Lobby echo := method(a, a at("v"))`);
+			const code = await b.ioCall("blockHost", { script }, { key: "A" }).then(() => "resolved", e => e.code);
+			// The replacement is a fresh VM without echo, so the call fails; what matters is when it is answered.
+			const answer = await b.ioCall("echo", { v: "next" }, { key: "A" }).catch(e => e.message);
+			const answeredAt = Date.now();
+			return { code, answer, afterHostCall: Number(readFileSync(file, "utf8")) <= answeredAt };
+		},
+		expect: (o) => (o.code === "ERR_IO_TIMEOUT" && o.answer.includes("Unknown") && o.afterHostCall) || `want the same-key call to run on the replacement after the host call finished, got ${JSON.stringify(o)}`,
+	},
+	{
+		id: "B-BRIDGE-VALUE-LIMIT",
+		claim: "ioCall args or results over the 65536-byte JS bridge buffer reject with RangeError and ERR_IO_ARGS_TOO_LARGE or ERR_IO_RESULT_TOO_LARGE",
+		loadOptions: { workers: 1, concurrency: 2 },
+		run: async (b) => {
+			await define(b, `Lobby echo := method(a, a at("v")); Lobby big := method(a, "x" repeated(70000))`);
+			const err = (e) => `${e.name}:${e.code}`;
+			return {
+				ok: (await b.ioCall("echo", { v: "x".repeat(60000) })).length,
+				args: await b.ioCall("echo", { v: "x".repeat(65536) }).then(() => "resolved", err),
+				result: await b.ioCall("big").then(() => "resolved", err),
+			};
+		},
+		expect: (o) => (o.ok === 60000 && o.args === "RangeError:ERR_IO_ARGS_TOO_LARGE" && o.result === "RangeError:ERR_IO_RESULT_TOO_LARGE") || `got ${JSON.stringify(o)}`,
+	},
+	{
 		id: "B-FOREGROUND-TIMEOUT",
 		claim: "A foreground timeout rejects the job, and detached work can resume in the reused VM",
 		loadOptions: { workers: 1, timeoutMs: 250 },

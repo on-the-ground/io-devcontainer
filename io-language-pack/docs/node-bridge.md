@@ -127,7 +127,8 @@ Value mapping, as observed:
 Set `timeoutMs` in `loadIo` for a deadline after dispatch. For a foreground
 eval, the bridge interrupts the evaluation. Detached work can still run if the
 worker is reused. With `concurrency` above 1, an `ioCall` deadline rejects the
-caller and the background job retains its slot until it finishes. Await
+caller and the background job retains its slot until it finishes, or until
+its worker is replaced (below). Await
 `closeIo()` before creating a fresh pool. [B-FOREGROUND-TIMEOUT]
 [B-CONCURRENT-CALLS-PER-WORKER] [B-CLOSE-REJECTS-JOBS]
 
@@ -137,18 +138,38 @@ state. A loop inside a `sortBy` comparator cannot be interrupted, so the
 deadline replaces that worker and its Lobby state is lost.
 [B-TIMEOUT-INTERRUPTS-SLICED-LOOP] [B-TIMEOUT-REPLACES-WORKER-IN-SORT]
 
-With `concurrency` above 1, the image's io-nodejs 1.0.0-rc.1 applies the
-deadline to the caller only. Measured with `timeoutMs: 300` and
-`timeSlice: 20`, not covered by a check:
+With `concurrency` above 1, a call runs in a background coroutine that the VM
+cannot interrupt. The deadline rejects the caller with `ERR_IO_TIMEOUT`, and the
+call keeps running, with its slot and its `key`, until Io finishes it. A worker
+that still answers and keeps no job waiting keeps its state.
+[B-CONCURRENT-TIMEOUT-KEEPS-WORKER] The pool replaces the worker, rejecting its
+other calls in flight, when:
 
-- A CPU loop keeps running after its caller gets `ERR_IO_TIMEOUT`. Other calls
-  still run on that worker, but an `ioEval` waits for an idle worker forever.
-- A loop inside a `sortBy` comparator blocks the worker thread. Every later job
-  on it times out or waits, and the worker is not replaced.
-- A call parked on a Promise that never settles holds its slot and its `key`.
+- the timed-out call keeps a same-key call or an `ioEval` waiting for another
+  `timeoutMs`. The queued jobs then run on the fresh VM.
+  [B-CONCURRENT-TIMEOUT-UNBLOCKS-QUEUE]
+- the worker does not answer a liveness check within
+  `max(250 ms, 2 × timeSlice)`, as when it is blocked in a `sortBy` comparator.
+  [B-CONCURRENT-TIMEOUT-REPLACES-BLOCKED-WORKER]
+- every slot is held by a timed-out call.
 
-Give host Promises their own timeouts and keep comparators free of loops. Recheck
-this when upgrading io-nodejs.
+A replacement has no Lobby state beyond `ioFiles`. Terminating the old worker
+cannot cut short a synchronous host call such as `spawnSync`, so calls with that
+worker's keys wait until it has exited. [B-REPLACED-WORKER-HOLDS-KEY] If that
+takes longer than `max(timeoutMs, 250 ms, 2 × timeSlice)`, they reject with
+`ERR_IO_WORKER_STOPPING` until it exits.
+
+Replacement is a safety net. Give host Promises their own timeouts (for example
+`AbortSignal.timeout`) so a timed-out call ends by itself, and keep comparators
+free of loops.
+
+## Size limits
+
+`ioCall` args and results cross a 65536-byte JS bridge buffer. Larger values
+reject with a `RangeError` whose code is `ERR_IO_ARGS_TOO_LARGE` (the method
+does not run) or `ERR_IO_RESULT_TOO_LARGE`. [B-BRIDGE-VALUE-LIMIT] An `ioEval`
+source over 65535 bytes returns status -1. [B-EVAL-INPUT-LIMIT] Pass large
+data by reference (a key the Io code fetches through JS), or in parts.
 
 ## HTTP adapter skeleton
 
