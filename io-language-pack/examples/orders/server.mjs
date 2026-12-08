@@ -12,6 +12,7 @@ const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const { IoPool } = await importBridge();
 // The pool start() loads. Passed explicitly in a larger app; module state keeps the example short.
 let io;
+let starting = false;
 
 export const IO_OPTIONS = {
 	workers: 2,
@@ -69,8 +70,15 @@ export function placeOrder({ sku, qty }) {
 	});
 }
 
+// One server per process: a second start() would replace `io` and leak the first pool.
 export async function start(port = 3000) {
-	io = await IoPool.load({ ...IO_OPTIONS, wasm: WASM });
+	if (io || starting) throw new Error("The orders example is already started. Await stopIo() first.");
+	starting = true;
+	try {
+		io = await IoPool.load({ ...IO_OPTIONS, wasm: WASM });
+	} finally {
+		starting = false;
+	}
 	// Io output (println in the domain) goes to the log with a prefix instead of bare stdout.
 	io.onOutput(text => console.log(`[io] ${text.trimEnd()}`));
 	const server = http.createServer(async (req, res) => {
@@ -102,7 +110,9 @@ export async function start(port = 3000) {
 
 /** Stop the Io workers. Pending calls reject. */
 export async function stopIo() {
-	await io?.dispose();
+	const pool = io;
+	io = undefined;
+	await pool?.dispose();
 }
 
 function send(res, status, body) {

@@ -68,6 +68,8 @@ Search this page for the symptom you see. Ids in brackets are checks:
 | Process exits right after `listen()` / VM gone | `dispose` chained to `main().finally()` | Close in the shutdown handler, after `server.close` (`node-bridge.md`) |
 | Io output shows up on stdout instead of your logger | No `onOutput` listener on that pool [B-ON-OUTPUT] | `io.onOutput(text => logger.info(text))` |
 | A failed call's error no longer contains what the method printed | On an `IoPool` that output goes to `onOutput` [B-FAILED-CALL-OUTPUT] | Read it from the listener; only the deprecated `ioCall` keeps it in the error |
+| A call rejected with `ERR_IO_RESULT_TOO_LARGE` printed nothing to `onOutput` | With `concurrency: 1`, io-nodejs 1.2.0 drops the output of a call whose result does not fit the bridge [B-RESULT-TOO-LARGE-OUTPUT] | Keep results small (pass large data by reference); log through `JS console log(...)` if that output matters |
+| Log lines from different requests arrive out of order | Output from different workers is not ordered | Put a request id or timestamp in the line and sort downstream |
 | `call` rejects an unknown method | The supplied name is invalid or points to an inherited method [B-CALL-LOBBY-METHOD] | Define a Lobby method and map routes to fixed method names in JS |
 
 ## Things older notes say that are wrong on this runtime

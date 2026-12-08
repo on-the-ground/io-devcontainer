@@ -35,10 +35,13 @@ you have just shown, by running code, that this runtime behaves differently.
    data with `asJson` and parse it in JS. `println` is independent of the return
    value. [B-CALL-RETURNS-STRING] [B-CALL-RETURN-JSON] [B-CALL-PRINTLN-INDEPENDENT]
 4. Log with `JS console log("...")` or `println`. Eval retains printed output
-   from before an `await`. What Io prints outside `eval`, including a failed
-   call's output, goes to the pool's `onOutput` listeners (or `process.stdout`
-   when there are none); the rejection holds only the exception.
-   [B-LOG-VIA-CONSOLE] [C-PRINTLN-BEFORE-AWAIT] [B-ON-OUTPUT] [B-FAILED-CALL-OUTPUT]
+   from before an `await`. What Io prints outside `eval`, including the output of
+   a call that raised an Io exception, goes to the pool's `onOutput` listeners
+   (or `process.stdout` when there are none); the rejection holds only the
+   exception. Exception on 1.2.0: a `concurrency: 1` call rejected with
+   `ERR_IO_RESULT_TOO_LARGE` drops its output. Output from different workers is
+   not ordered. [B-LOG-VIA-CONSOLE] [C-PRINTLN-BEFORE-AWAIT] [B-ON-OUTPUT]
+   [B-FAILED-CALL-OUTPUT] [B-RESULT-TOO-LARGE-OUTPUT]
 5. An uncaught exception rejects `call`, including after an `await`.
    Use `guarded(block(...))` in the orders example when the adapter expects
    a structured Result JSON. `try` can also catch a rejected await inside a

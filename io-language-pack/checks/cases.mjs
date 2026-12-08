@@ -832,6 +832,26 @@ export const cases = [
 			|| `got ${JSON.stringify(o)}`,
 	},
 	{
+		id: "B-RESULT-TOO-LARGE-OUTPUT",
+		claim: "A call rejected with ERR_IO_RESULT_TOO_LARGE drops its printed output at concurrency 1; above 1 the output reaches onOutput",
+		run: async (b, { load }) => {
+			const results = [];
+			for (const concurrency of [1, 2]) {
+				const pool = await load({ workers: 1, concurrency });
+				await define(pool, `Lobby big := method(args, "before large result" println; "x" repeated(65536))`);
+				let heard = "";
+				pool.onOutput(text => { heard += text; });
+				const code = await pool.call("big").then(() => "resolved", e => e.code);
+				await new Promise(r => setTimeout(r, 100));
+				results.push({ concurrency, code, heard });
+			}
+			return results;
+		},
+		expect: ([one, two]) => (one.code === "ERR_IO_RESULT_TOO_LARGE" && one.heard === ""
+			&& two.code === "ERR_IO_RESULT_TOO_LARGE" && two.heard === "before large result\n")
+			|| `got ${JSON.stringify([one, two])}`,
+	},
+	{
 		id: "B-OUTPUT-LISTENER-ERROR",
 		claim: "An output listener that throws or rejects is reported as an IoOutputListenerWarning; other listeners and the call keep working",
 		run: async (b) => {

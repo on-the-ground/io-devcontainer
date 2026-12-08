@@ -56,8 +56,12 @@ Lobby placeOrder := method(args,
   as a debug dump, so **return `asJson`** and `JSON.parse` it in JS. [B-CALL-RETURN-JSON]
 - `println` and `JS console log(...)` are independent of the `call` result.
   [B-CALL-PRINTLN-INDEPENDENT] [B-LOG-VIA-CONSOLE] What a call prints goes to
-  `onOutput` before the call settles, also when it fails; the rejection then
-  holds only the exception and its backtrace. [B-FAILED-CALL-OUTPUT]
+  `onOutput` before the call settles, also when it raises an Io exception; the
+  rejection then holds only the exception and its backtrace.
+  [B-FAILED-CALL-OUTPUT] A result that is too large for the bridge is different
+  on 1.2.0: with `concurrency: 1` the call rejects with `ERR_IO_RESULT_TOO_LARGE`
+  and its printed output is dropped; above 1 the output still reaches `onOutput`.
+  [B-RESULT-TOO-LARGE-OUTPUT]
 - Use fixed entry point names and map external input to those names in JS. The
   bridge dispatches to methods defined on Lobby. [B-CALL-LOBBY-METHOD]
 - Non-ASCII text travels in args, results and errors. [B-UTF8-TEXT] Keep
@@ -184,8 +188,11 @@ fit is cut to its first 1 KiB with a note giving its size.
 
 ## Output
 
-`onOutput` listeners get Io output as text, in the order it is printed, from any
-worker of the pool. Route it to your logger instead of letting it reach
+`onOutput` listeners get Io output as text from every worker of the pool.
+Output from one worker arrives in the order that worker printed it. Output from
+different workers is not ordered: a call that prints later on one worker can
+reach the listener before an earlier line from another worker that is still
+running. Route it to your logger instead of letting it reach
 `process.stdout`:
 
 ```js
