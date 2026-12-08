@@ -19,7 +19,7 @@ Io is a small, prototype-based language inspired by Smalltalk, Self, and Lisp. E
 | [WASI SDK](https://github.com/WebAssembly/wasi-sdk) v33 | Used to compile Io to WASM |
 | VS Code extensions | C/C++ tools, WebAssembly language support |
 | Node.js / npm | |
-| [`@on-the-ground/io-nodejs`](https://www.npmjs.com/package/@on-the-ground/io-nodejs) | npm `latest` at build time, installed in `/opt/io-nodejs` as a reference copy. The VM is `$IO_WASM` (`/opt/io/browser/io_browser.wasm`) |
+| [`@on-the-ground/io-nodejs`](https://www.npmjs.com/package/@on-the-ground/io-nodejs) | `1.0.0-rc.1` in `/opt/io-nodejs`, using the WASM bundled with `@iolanguage/io` |
 | Io language pack | `/opt/io-language-pack`: rules, checks and examples for coding agents ([io-language-pack/](io-language-pack/README.md)) |
 
 ## Getting started
@@ -88,13 +88,14 @@ docker build -f .devcontainer/Dockerfile -t joohyungpark/io-devcontainer:latest 
 
 | Build arg | Default | Meaning |
 |---|---|---|
-| `IO_REF` | `18646aa…` | Io commit to build. Upstream `cc45e13` (2026-11-16) and later replaced the VM entry points io-nodejs (0.2.0 to 0.3.0) uses, so every JS `await` through io-nodejs fails there. Move it only together with an io-nodejs that supports the new API |
-| `IO_NODEJS_VERSION` | `latest` | npm version or dist-tag of `@on-the-ground/io-nodejs` |
+| `IO_REF` | `d04d311…` | Io source revision for the CLI and browser REPL. This is the source of the bundled Node runtime, `@iolanguage/io` 2026.12.7. |
+| `IO_NODEJS_VERSION` | `1.0.0-rc.1` | Exact npm version installed in the image. |
 | `WASI_SDK_VERSION` | `33` | |
 
-Docker caches the `npm install` layer, so `latest` is resolved at the first build.
-Use `--no-cache` (or a new `IO_NODEJS_VERSION`) to pick up a new release, then run
-`io-pack-check` in the new image.
+The Node bridge loads its bundled WASM by default. To test a custom build with
+the language pack, set `IO_WASM` to a scheduler-compatible WASM file. Check
+`/opt/io-language-pack/VERSIONS` for the image's source revision, package versions
+and bundled WASM path.
 
 ## License
 

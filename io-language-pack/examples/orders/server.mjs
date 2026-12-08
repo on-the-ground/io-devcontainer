@@ -6,15 +6,17 @@
 import http from "node:http";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const { loadIo, ioCall, closeIo } = await importBridge();
+export { closeIo };
 
 export const IO_OPTIONS = {
 	workers: 2,
 	ioFiles: [here("./domain/result.io"), here("./domain/orders.io"), here("./domain/fx.io")],
 };
-const WASM = process.env.IO_WASM ?? "/opt/io/browser/io_browser.wasm";
+const WASM = process.env.IO_WASM;
 
 // Pretend database, owned by the JS side.
 const db = { stock: { "A-1": 5, "B-2": 0 }, price: { "A-1": 40, "B-2": 10 } };
@@ -26,8 +28,7 @@ export async function callIo(name, args, ms = 5000) {
 	});
 	try {
 		const raw = await Promise.race([ioCall(name, args), timeout]);
-		// Every entry point returns Result JSON. Anything else means the Io side
-		// failed in a way io-nodejs did not report (e.g. an error after an await).
+		// Every entry point returns Result JSON. Treat other text as a contract error.
 		try {
 			return JSON.parse(raw);
 		} catch {
@@ -108,7 +109,7 @@ async function readJson(req) {
 }
 
 async function importBridge() {
-	const local = "/opt/io-nodejs/node_modules/@on-the-ground/io-nodejs/bridge.mjs";
+	const local = join(process.env.IO_NODEJS_HOME ?? "/opt/io-nodejs", "node_modules/@on-the-ground/io-nodejs/bridge.mjs");
 	try {
 		return await import("@on-the-ground/io-nodejs"); // the project's own dependency
 	} catch {

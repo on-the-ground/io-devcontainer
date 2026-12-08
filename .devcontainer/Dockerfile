@@ -47,11 +47,8 @@ RUN curl https://wasmtime.dev/install.sh -sSf | bash \
 # -----------------------------
 # Io source
 # -----------------------------
-# io-nodejs (npm latest, 0.3.0) drives the VM through io_eval_input/io_resume_eval.
-# Upstream replaced that API with a tick scheduler in cc45e13 (2026-11-16), so
-# newer Io builds break every JS `await` made through io-nodejs. Keep IO_REF at
-# the last compatible commit until io-nodejs supports the new API.
-ARG IO_REF=18646aa32ad90642ac6b7982850a21b6906a9850
+# Source revision used to publish @iolanguage/io 2026.12.7.
+ARG IO_REF=d04d311640c0591de09514a2bf045ae4bfa8f9c4
 RUN git clone https://github.com/IoLanguage/io.git ${IO_HOME} \
  && git -C ${IO_HOME} checkout --quiet ${IO_REF}
 
@@ -78,13 +75,12 @@ RUN make -j$(nproc) CFLAGS="${IO_CFLAGS}"
 RUN make browser CFLAGS="${IO_CFLAGS}"
 
 # -----------------------------
-# io-nodejs bridge (npm dist-tag resolved at build time)
+# io-nodejs bridge and bundled Node WASM
 # -----------------------------
 # Installed as a reference copy for agents and for the language pack checks.
 # Node projects still add it as their own dependency (ESM ignores NODE_PATH).
-ARG IO_NODEJS_VERSION=latest
+ARG IO_NODEJS_VERSION=1.0.0-rc.1
 ENV IO_NODEJS_HOME=/opt/io-nodejs
-ENV IO_WASM=${IO_HOME}/browser/io_browser.wasm
 RUN mkdir -p ${IO_NODEJS_HOME} \
  && cd ${IO_NODEJS_HOME} \
  && npm init -y > /dev/null \

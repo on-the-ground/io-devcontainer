@@ -69,13 +69,13 @@ a guard, two orders can both see the same stock and both succeed. Use a
 transaction, a conditional update (`... WHERE stock >= qty`), or a per-key lock in
 the adapter (`examples/orders/server.mjs`).
 
-Why this is the default here. These are verified constraints, not taste:
-
 - Io runs in a worker thread and cannot see main-thread objects (DB pools, clients).
   [B-MAIN-GLOBALS-INVISIBLE]
-- Every JS `await` inside Io suspends the whole VM, and one worker serves one call
-  at a time, so I/O done from Io serializes the worker. [C-AWAITS-SEQUENTIAL] [B-CALLS-SERIAL-PER-WORKER]
-- Exceptions do not cross actor boundaries, and actors must not await. [C-ACTOR-EXCEPTION] [C-ACTOR-AWAITS-JS]
+- JS `await` parks the current coroutine. Each worker admits one public call by
+  default, and `concurrency` can admit more. [C-BACKGROUND-RUNS-DURING-AWAIT]
+  [B-CALLS-SERIAL-PER-WORKER] [B-CONCURRENT-CALLS-PER-WORKER]
+- An actor can await, and it must handle its own exceptions if the sender needs
+  an error result. [C-ACTOR-EXCEPTION] [C-ACTOR-AWAITS-JS]
 
 **Io-side effects are the exception.** Use them only when Io must orchestrate several
 dependent I/O steps that JS would otherwise have to drive in a loop. Then:
@@ -122,10 +122,9 @@ Lobby placeOrder := method(args,
 - At the entry method, turn known domain errors into a result value
   (`{"ok":false,"error":"..."}`) so the adapter can map them to 4xx. Let unknown
   errors escape: `ioCall` rejects, and the adapter answers 500. [B-CALL-THROWS]
-- Entry methods that await JS must catch **everything**, not only domain errors:
-  after an await, an escaping exception reaches JS as a "successful" empty or
-  garbage result. Use a block-taking guard (`guarded(block(...))`), and have the
-  adapter treat non-JSON output as a failure. [C-ERROR-AFTER-AWAIT-LOST] [C-TRY-LAZY-ARG-MISSES-REJECT]
+- Exceptions also reject after a JS await. The orders example uses
+  `guarded(block(...))` to return structured Result JSON for both domain and
+  internal errors. [C-ERROR-AFTER-AWAIT] [B-CALL-THROWS]
 - An actor catches its own errors and returns a value, because the caller's `try`
   never sees them. [C-ACTOR-EXCEPTION] [C-ACTOR-CATCH-INSIDE]
 - `catch` throws away its body's value: assign to a local inside the body.
@@ -133,22 +132,20 @@ Lobby placeOrder := method(args,
 
 ## 7. Plain sends in the domain; `@` at the edges
 
-The original notes said "use `@` unless there is a reason not to". On this
-runtime the reasons usually apply: `@` loses exceptions, futures must not get
-`await`, actors must not await JS, and queued `@@` work depends on the scheduler. So:
-
 - Domain-to-domain collaboration uses ordinary synchronous sends.
-- Use `@` when you want independent work to overlap. In practice that means
-  effect adapters that return Promises, started before any is awaited.
-- Use `@@` only for best-effort background work in a loop that yields. Never use it
-  for work whose result matters. [C-ATAT-NEEDS-YIELD]
+- Use `@` to overlap work on independent actors. Await JS Promises inside an
+  actor or start several Promises before awaiting them in one coroutine.
+  [C-ACTOR-AWAITS-JS] [C-START-THEN-AWAIT]
+- Use `@@` for best-effort work. Yielding or waiting on a pending Promise can
+  give it a turn. Use `@` and consume its result when completion matters.
+  [C-ATAT-YIELD] [C-ATAT-RUNS-DURING-AWAIT] [C-ATAT-SAME-ACTOR-ORDER]
 - Never send `@` to `self`. It queues on your own mailbox while you are processing it.
 
 ## 8. Cancellation is cooperative and object-based
 
-Nothing can stop a running coroutine from outside. Give long-running loops a shared
-signal object and check it at every yield point. Lifecycle follows *object
-ownership*, not the call stack.
+Use a shared signal object to stop detached domain work and check it at every
+yield point. The bridge's foreground evaluation deadline can leave detached
+work running. [B-FOREGROUND-TIMEOUT]
 
 ```io
 AbortSignal := Object clone do(

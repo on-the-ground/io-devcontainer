@@ -1,25 +1,18 @@
 # Concurrency: coroutines, actors, futures and JS Promises
 
-Io has two separate ways to "wait", and most bugs come from mixing them up.
+The Io scheduler manages three kinds of waits. Each parks the current coroutine
+when the result or timer is pending, so other runnable coroutines can proceed.
 
-| | Io scheduler (inside the VM) | JS `await` (whole VM) |
-|---|---|---|
-| Triggered by | `@`, `@@`, `yield`, using an `@` future | `await` on a JS Promise (an Io `Future` from the bridge) |
-| What pauses | one Io coroutine; others run | the **entire** Io VM. `io_eval_input` returns status 2 to JS |
-| Who resumes | the Io scheduler | io-nodejs, when the Promise settles |
-| JS event loop runs meanwhile | no | yes |
+| Wait | What makes the coroutine runnable |
+|---|---|
+| Read an `@` Future | The actor returns its result. [C-FUTURE-TRANSPARENT] |
+| JS Promise `await` | The promise settles and the host schedules a tick. [C-JS-TIMER] [C-BACKGROUND-RUNS-DURING-AWAIT] |
+| `wait(seconds)` | The timer expires. [C-WAIT-TIMER] |
 
-Everything below was verified on the pinned runtime (Io `18646aa` + io-nodejs
-0.3.0). Upstream Io changed this model after `cc45e13` (see "Runtime versions").
-
-## Coroutines and the scheduler
-
-- One Io VM is single-threaded. Coroutines switch only cooperatively: at `yield`,
-  when a coroutine waits on an `@` future, or when a queued actor message gets a turn.
-  There is no preemption, so a tight loop starves every other coroutine.
-- A worker thread runs one Io VM. A long Io computation blocks *that worker*, not
-  Node's main thread, but every call queued behind it on that worker waits.
-  [B-CALLS-SERIAL-PER-WORKER]
+One Io VM is single-threaded. Configure `timeSlice` to let the worker's JS event
+loop run during long CPU-bound evals. Independent public calls can overlap
+within a VM when `concurrency` is greater than 1. [B-TIME-SLICE]
+[B-CONCURRENT-CALLS-PER-WORKER]
 
 ## `@`: an asynchronous message with a future
 
@@ -50,8 +43,7 @@ depends on the scheduler's queue:
 |---|---|---|
 | does nothing more | no | C-ATAT-NEEDS-YIELD |
 | calls `yield` | yes | C-ATAT-YIELD |
-| `await`s a JS Promise (even a `setTimeout` one) | no: the whole VM suspends, and Io's scheduler does not run | C-ATAT-AWAIT-NO-TURN |
-| `await`s a JS Promise, then calls `yield` | yes, at the `yield` | C-ATAT-AWAIT-THEN-YIELD |
+| awaits a pending JS Promise | yes in this case | C-ATAT-RUNS-DURING-AWAIT |
 | waits on a later `@` that schedules a **different** actor with an empty mailbox | no in this case: the scheduler puts that actor at the front of the queue | C-ATAT-FUTURE-WAIT-NO-TURN |
 | waits on a later `@` to a **different** actor that was already queued before the `@@` send | yes in this case: the later send leaves that actor's coroutine in its scheduler position | C-ATAT-ALREADY-QUEUED-ACTOR |
 | waits on a newer `@` future of the **same** actor | yes: the actor's mailbox runs in order, so the earlier `@@` runs before the `@` it waits on | C-ATAT-SAME-ACTOR-ORDER |
@@ -89,81 +81,44 @@ Repo := Object clone do(
 
 ```io
 p := jsfunction("return fetch(arguments[0]).then(r => r.text())") call(url)
-body := p await                         // VM suspends; resumes with the value [C-JS-AWAIT]
+body := p await
 ```
 
-- A JS function that returns a Promise gives Io a `Future`. `await` on it suspends
-  the whole VM until it settles. Timers and I/O work. [C-JS-TIMER]
-- A rejected Promise raises at `await`. Catch it with `try`. Its `error` text is
-  `"Future rejected: <message>"`. [C-JS-REJECT] The `try` may sit around a method
-  call, a block call, `doMessage` or a loop that awaits [C-TRY-CATCHES-REJECT].
-  It must **not** wrap a lazy argument evaluated with `call evalArgAt`, which
-  misses rejections. [C-TRY-LAZY-ARG-MISSES-REJECT]
-- Anything that escapes after an await is not reported to JS as an error (status 0,
-  empty or garbage output). Catch everything before returning. [C-ERROR-AFTER-AWAIT-LOST]
-- **Awaits are sequential.** Two awaits one after the other take the sum of their
-  waits. [C-AWAITS-SEQUENTIAL]
-- **For parallel I/O, start everything before awaiting anything:** [C-START-THEN-AWAIT] [C-PROMISE-ALL]
-
-```io
-pUser  := Http getJson("/users/" .. id)        // returns a Promise, does not await
-pOrder := Http getJson("/orders?user=" .. id)
-user  := pUser await
-order := pOrder await
-// or: both := JS get("Promise") all(list(pUser, pOrder)) await   -> a List
-```
-
-- `println` before an `await` is dropped from the eval's output. Use
-  `JS console log` for tracing. [C-PRINTLN-BEFORE-AWAIT] [B-LOG-VIA-CONSOLE]
+- A JS Promise becomes an Io Future. `await` parks its coroutine and resumes with
+  the value. A rejection raises in that coroutine. [C-JS-AWAIT] [C-JS-REJECT]
+- `try` catches rejections in method calls, blocks, `doMessage`, and lazy
+  arguments evaluated with `call evalArgAt`. [C-TRY-CATCHES-REJECT]
+  [C-TRY-LAZY-ARG-CATCHES-REJECT]
+- An uncaught exception after an await is an eval error. Printed output from
+  before the await stays available to `ioEval`. [C-ERROR-AFTER-AWAIT]
+  [C-PRINTLN-BEFORE-AWAIT]
+- Sequential awaits in one coroutine take the sum of their waits. Start
+  independent Promises first and consume their results later, or use
+  `JS get("Promise") all(list(...))`. [C-AWAITS-SEQUENTIAL]
+  [C-START-THEN-AWAIT] [C-PROMISE-ALL]
 
 ## Actors and JS Promises together
-
-**An actor method must not `await` a JS Promise.** It works once, then the actor's
-next message silently loses its result: the eval reports success with empty
-output. [C-ACTOR-AWAITS-JS] Return the Promise instead. The caller's future then
-holds a JS Promise, and the caller `await`s it: [C-ACTOR-RETURNS-PROMISE]
 
 ```io
 Http := Object clone do(
     getJson := method(url,
-        jsfunction("return fetch(arguments[0]).then(r => r.json())") call(url)
-        // no await here
+        jsfunction("return fetch(arguments[0]).then(r => r.json())") call(url) await
     )
 )
 f := Http @getJson("/health")
-health := f await              // allowed: the future's value is a JS Promise
+health := f at("ok")
 ```
 
-Simpler still: effect adapters return Promises from **plain** methods (no `@`), and
-the domain awaits them, starting independent ones first. You rarely need `@` for
-I/O at all.
-
-## Yielding to the JS event loop
-
-- `yield` switches Io coroutines only. It never lets JS run.
-- The only way to let the JS event loop run from inside Io is to await a JS Promise.
-  `Promise.resolve()` runs microtasks only. A `setTimeout(…, 0)` Promise lets timers
-  and I/O run:
-
-```io
-Lobby yieldToJs := method(
-    jsfunction("return new Promise(r => setTimeout(r, 0))") call await
-)
-```
-
-- With io-nodejs 0.2.0 and later, Io runs in worker threads, so a long Io computation cannot
-  starve the main thread. You need `yieldToJs` only when Io code itself depends on
-  JS callbacks that run in its own worker.
-- `js-yielder.io` (shipped with io-nodejs) defines a `JSYielder` that reschedules
-  itself with `setTimeout`. The original notes found it gets no scheduler turns while
-  the main coroutine awaits JS Promises. Do not depend on it. Use an explicit
-  `yieldToJs` in long loops instead.
+An actor can await directly and return the result. An actor that returns a JS
+Promise also works if its caller awaits that promise. [C-ACTOR-AWAITS-JS]
+[C-ACTOR-RETURNS-PROMISE]
 
 ## Cancellation
 
-Nothing can cancel a running coroutine from outside. Share a signal object, and
-have loops check it at every yield or await. Chain signals through protos to
-cancel a tree with one call. See `principles.md` §8. [L-ASSIGN-SHADOWS]
+A foreground timeout can interrupt an eval. If its worker is reused, detached
+coroutines may still run and mutate that VM. Use a signal object and have
+background loops check it when they run. See `principles.md` §8 and
+`node-bridge.md` for worker deadlines. [B-FOREGROUND-TIMEOUT] [L-ASSIGN-SHADOWS]
 
 ## Algebraic-effect style handlers
 
@@ -175,10 +130,5 @@ the context, or a signal object, to the actor explicitly instead.
 
 ## Runtime versions
 
-The pinned Io (`18646aa`) uses the "whole VM suspends" model described here.
-Upstream commit `cc45e13` (2026-11-16) replaced it with a tick scheduler:
-coroutines park on futures, many awaits can be pending at once, and `@` work and
-`wait` run inside the JS event loop. That fixes several limits above (sequential
-awaits, `@@` starvation, the lone suspended coroutine). It also removes
-`io_resume_eval`, so io-nodejs 0.3.0 (and 0.2.0) fails on every `await`. If you move to a newer
-Io, re-run `io-pack-check` and expect the C-* rules to change.
+This pack targets io-nodejs 1.0.0-rc.1 and its bundled Io 2026.12.7. The
+historical scheduler and its limitations are recorded in `sources.md`.

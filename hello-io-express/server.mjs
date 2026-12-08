@@ -4,7 +4,7 @@
  * Responsibilities:
  *   - HTTP transport (Express)
  *   - Load Io VM and evaluate domain.io at startup
- *   - Delegate business logic to Io via io.lobby (standard Bridge.md JS API)
+ *   - Delegate business logic to Io via ioCall
  *
  * Domain logic lives entirely in domain.io.
  */
@@ -15,13 +15,12 @@ import { dirname, join } from "node:path";
 import { loadIo, ioCall, closeIo } from "@on-the-ground/io-nodejs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const WASM_PATH = "/opt/io/browser/io_browser.wasm";
 const DOMAIN_PATH = join(__dirname, "domain.io");
 
 async function main() {
 	// --- Bootstrap Io VM ---
-	console.log("Loading Io VM from", WASM_PATH);
-	await loadIo(WASM_PATH, {
+	console.log("Loading the bundled Io VM.");
+	await loadIo({
 		ioFiles: [DOMAIN_PATH],
 	});
 	console.log("Io VM initialized.");
@@ -29,8 +28,7 @@ async function main() {
 	// --- Express adapter ---
 	const app = express();
 
-	// GET /hello — delegates to Io domain logic via standard Bridge.md JS API:
-	//   lobby.hello() → sends "hello" message to Io, returns the greeting string
+	// GET /hello delegates to the Lobby hello method.
 	app.get("/hello", (req, res) => ioCall("hello")
 		.then((message) => res.json({ message }))
 	);

@@ -1,10 +1,9 @@
 # Embedding Io in Node.js with `@on-the-ground/io-nodejs`
 
-Applies to io-nodejs 0.3.0, the npm `latest` when this was verified (its code is
-the same as 0.2.0, so 0.2.0 behaves the same). In this image
-a reference copy lives in `/opt/io-nodejs`, and the VM is
-`$IO_WASM` (`/opt/io/browser/io_browser.wasm`). Your project still installs the
-package itself: `npm install @on-the-ground/io-nodejs`.
+Applies to io-nodejs 1.0.0-rc.1 with bundled `@iolanguage/io` 2026.12.7.
+The image provides a reference copy in `/opt/io-nodejs`. Install the same exact
+io-nodejs version in your own Node project. The loader defaults to the bundled
+WASM and accepts a scheduler-compatible filesystem path as an override.
 
 ## API
 
@@ -13,13 +12,15 @@ There is no `io.lobby` proxy since 0.2.0. Older notes and the 0.1 README describ
 
 | Call | Does | Notes |
 |---|---|---|
-| `await loadIo(wasmPath, { workers, maxQueue, ioFiles })` | Starts `workers` threads, each with its own VM, and evaluates every file in `ioFiles` on each | Default `workers` is **2** (README says 1) [B-DEFAULT-WORKERS]. Rejects if a file fails to load [B-IOFILES-CWD] |
-| `await ioCall(name, args)` | Runs `name(args)` on a free worker | Resolves to a **string** [B-CALL-RETURNS-STRING]. Rejects on an Io exception [B-CALL-THROWS] or when the queue is full |
-| `await ioEval(code)` | Evaluates source on a free worker | `{ status, output }`. status 0 ok, 1 exception, -1 input too long [B-EVAL-STATUS] [B-EVAL-INPUT-LIMIT] |
-| `await closeIo()` | Terminates all workers | Queued and in-flight calls are lost |
+| `await loadIo({ workers, maxQueue, ioFiles })` | Starts independent worker VMs and evaluates `ioFiles` on each | Default `workers` is 2. An initialization failure rejects and releases the pool for a retry. [B-DEFAULT-WORKERS] [B-LOAD-FAILURE-RETRY] |
+| `await ioCall(name, args, { key })` | Runs a method defined on Lobby | Resolves to a string. An Io exception rejects. [B-CALL-RETURNS-STRING] [B-CALL-THROWS] [B-CALL-LOBBY-METHOD] |
+| `await ioEval(code, { key })` | Evaluates source | Returns `{ status, output }`. Status 0 is success, 1 is an exception, and -1 means the VM could not evaluate the input. [B-EVAL-STATUS] [B-EVAL-INPUT-LIMIT] |
+| `await closeIo()` | Terminates workers | Rejects queued and in-flight jobs. [B-CLOSE-REJECTS-JOBS] |
 
-Calls are queued: each worker runs one call at a time, and `maxQueue` (default
-1000) bounds the backlog. [B-CALLS-SERIAL-PER-WORKER]
+The default `concurrency` of 1 serializes public jobs within a worker. A higher
+value allows independent calls to overlap. For calls that share VM-local state,
+use the same `key` so they run in submission order on the same worker.
+[B-CALLS-SERIAL-PER-WORKER] [B-CONCURRENT-CALLS-PER-WORKER] [B-KEYED-CALLS]
 
 ## The `ioCall` contract
 
@@ -30,7 +31,7 @@ const result = JSON.parse(raw);
 ```
 
 ```io
-// Io domain (loaded through ioFiles; ASCII only)
+// Io domain (loaded through ioFiles)
 Lobby placeOrder := method(args,
     sku := args at("sku")          // at, not get      [B-CALL-ARGS-AT] [B-CALL-ARGS-GET]
     qty := args at("qty")
@@ -47,20 +48,14 @@ Lobby placeOrder := method(args,
 - **One result:** the method's last expression, printed the way the REPL prints it.
   Strings come back bare, numbers as text, `nil` as `""`. A Map or object comes back
   as a debug dump, so **return `asJson`** and `JSON.parse` it in JS. [B-CALL-RETURN-JSON]
-- **Do not print.** If the method prints, the printed text comes back and the
-  return value is lost. [B-CALL-PRINTLN-REPLACES] Log with `JS console log(...)`,
-  which goes to the Node process's stdout. [B-LOG-VIA-CONSOLE]
-- **The method name is code.** io-nodejs builds the source `name(__io_call_args)`,
-  so `ioCall(userInput, ...)` is code injection. Only pass constant names.
-  [B-METHOD-NAME-IS-CODE]
-- **Non-ASCII text** travels fine in args and results. It must never appear in Io
-  source. [L-TEXT-AS-DATA]
-- Async Io methods (with JS `await` inside) are fine. `ioCall` resolves when the
-  whole chain finishes. [B-CALL-ASYNC] **But** an exception that escapes *after*
-  an await does not reject `ioCall`: it resolves with empty or garbage text.
-  [C-ERROR-AFTER-AWAIT-LOST] Catch everything in Io (`guarded(block(...))` in
-  `examples/orders/domain/result.io`), and treat output that is not JSON as an
-  error in JS (`callIo` in `examples/orders/server.mjs`).
+- `println` and `JS console log(...)` are independent of the `ioCall` result.
+  [B-CALL-PRINTLN-INDEPENDENT] [B-LOG-VIA-CONSOLE]
+- Use fixed entry point names and map external input to those names in JS. The
+  bridge dispatches to methods defined on Lobby. [B-CALL-LOBBY-METHOD]
+- Non-ASCII text travels in args and results. Keep string literals ASCII.
+  [L-TEXT-AS-DATA] [L-SOURCE-ASCII-STRING]
+- `ioCall` waits for the method to finish. An uncaught exception rejects even
+  after an await. [B-CALL-ASYNC] [B-CALL-THROWS]
 
 ## Loading code
 
@@ -68,7 +63,7 @@ Lobby placeOrder := method(args,
 import { fileURLToPath } from "node:url";
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 
-await loadIo(process.env.IO_WASM ?? "/opt/io/browser/io_browser.wasm", {
+await loadIo(process.env.IO_WASM, {
     workers: 2,
     ioFiles: [here("./domain/result.io"), here("./domain/orders.io")],   // absolute paths, in dependency order
 });
@@ -79,8 +74,8 @@ await loadIo(process.env.IO_WASM ?? "/opt/io/browser/io_browser.wasm", {
   [B-EVAL-DEFINES-ONE-WORKER]
 - Relative paths resolve against `process.cwd()`, not your module. Build absolute
   paths. [B-IOFILES-CWD]
-- Each file is evaluated as one `ioEval`: keep it under 64 KB and pure ASCII.
-  [B-EVAL-INPUT-LIMIT] [L-SOURCE-ASCII-COMMENT] [L-SOURCE-ASCII-STRING]
+- Each file is evaluated as one `ioEval`: keep it under 64 KB and keep string literals ASCII.
+  [B-EVAL-INPUT-LIMIT] [L-SOURCE-UTF8-COMMENT] [L-SOURCE-ASCII-STRING]
 - Files are evaluated with Lobby as the context. Define entry points as
   `Lobby name := method(args, ...)`, and domain objects as Lobby slots
   (`Orders := Object clone do(...)`).
@@ -129,23 +124,12 @@ Value mapping, as observed:
 
 ## Timeouts and failure recovery
 
-`ioCall` has no timeout, and a stuck eval holds its worker forever. This happens:
-see [B-EVAL-CAN-HANG]. Guard every call, and restart the pool when a call times out:
-
-```js
-async function callIo(name, args, ms = 5000) {
-    let timer;
-    const timeout = new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`Io call ${name} timed out`)), ms);
-    });
-    try {
-        return await Promise.race([ioCall(name, args), timeout]);
-    } finally {
-        clearTimeout(timer);
-    }
-}
-// On a timeout: await closeIo(); await loadIo(...same options...)  (all workers restart)
-```
+Set `timeoutMs` in `loadIo` for a deadline after dispatch. For a foreground
+eval, the bridge interrupts the evaluation. Detached work can still run if the
+worker is reused. With `concurrency` above 1, an `ioCall` deadline rejects the
+caller and the background job retains its slot until it finishes. Await
+`closeIo()` before creating a fresh pool. [B-FOREGROUND-TIMEOUT]
+[B-CONCURRENT-CALLS-PER-WORKER] [B-CLOSE-REJECTS-JOBS]
 
 ## HTTP adapter skeleton
 
@@ -153,12 +137,12 @@ async function callIo(name, args, ms = 5000) {
 import http from "node:http";
 import { loadIo, ioCall, closeIo } from "@on-the-ground/io-nodejs";
 
-await loadIo(WASM, { workers: 2, ioFiles: [DOMAIN] });     // before listening
+await loadIo({ workers: 2, ioFiles: [DOMAIN] });           // before listening
 
 const server = http.createServer(async (req, res) => {
     try {
         const input = await readJson(req);                 // validate here (trust boundary)
-        const out = JSON.parse(await callIo("placeOrder", input));
+        const out = JSON.parse(await ioCall("placeOrder", input));
         res.writeHead(out.ok ? 200 : 422, { "content-type": "application/json" });
         res.end(JSON.stringify(out));
     } catch (e) {

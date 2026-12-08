@@ -6,8 +6,9 @@ reference, see `/opt/io/llms-full.txt` and `/opt/io/docs/Reference/`. Rules tagg
 
 ## Source rules
 
-- **ASCII only** in source that runs through io-nodejs: no non-ASCII characters in
-  comments or strings. Non-ASCII text comes in as data. [L-SOURCE-ASCII-COMMENT] [L-SOURCE-ASCII-STRING] [L-TEXT-AS-DATA]
+- **Keep string literal contents ASCII** in source that runs through io-nodejs.
+  UTF-8 comments work. Pass non-ASCII text as data. [L-SOURCE-UTF8-COMMENT]
+  [L-SOURCE-ASCII-STRING] [L-TEXT-AS-DATA]
 - Comments: `// line`, `# line`, `/* block */`.
 - Statements are separated by newlines or `;`. A method body is a sequence of
   statements, and its value is the last one.
@@ -40,8 +41,7 @@ obj setSlot("y", 3)  obj getSlot("y")  obj hasSlot("y")  obj hasLocalSlot("y")  
 - `getSlot("missing")` is nil. Sending a missing message raises
   "X does not respond to 'name'", unless `forward` is defined.
 - There is **no `respondsTo`** in this build: use `hasSlot`. [L-NO-RESPONDSTO]
-- Known VM bug: `list(... hasSlot("x") ...)` can hang when `hasSlot` is false.
-  Assign the result to a local first. [B-EVAL-CAN-HANG]
+- `hasSlot` also works inside a `list(...)` argument. [B-EVAL-HASSLOT-LIST]
 
 ## Objects and protos
 
