@@ -322,6 +322,87 @@ export const cases = [
 		expect: is('list("List", 3)'),
 	},
 	{
+		id: "C-WAIT-IN-CONTROL-FLOW",
+		claim: "A coroutine can wait inside foreach, while, for, repeat, map, select, a block call and forward",
+		run: (b) => ev(b, `s := 0
+			list(1, 2) foreach(x, wait(0.001); s = s + x)
+			i := 0; while(i < 2, wait(0.001); i = i + 1)
+			for(j, 1, 2, wait(0.001); s = s + j)
+			2 repeat(wait(0.001))
+			m := list(1, 2) map(x, wait(0.001); x * 10)
+			sel := list(1, 2, 3) select(x, wait(0.001); x > 1)
+			bl := block(x, wait(0.001); x + 1)
+			o := Object clone; o forward := method(wait(0.001); call message name)
+			list(s, i, m, sel, bl call(1), o foo)`),
+		expect: is('list(6, 2, list(10, 20), list(2, 3), 2, "foo")'),
+	},
+	{
+		id: "C-NO-WAIT-IN-SORT",
+		claim: "A sortBy or sortInPlaceBy comparator cannot suspend: wait, yield, awaiting a JS Promise that Io has not seen settle (even an already resolved one) or an unready @ future raises",
+		run: async (b) => {
+			await define(b, `Lobby W := Object clone do(v := method(x, x))`);
+			// One eval per variant: after a caught failure, the rest of that eval is unreliable [C-CAUGHT-CANT-WAIT-BREAKS-EVAL].
+			const variants = [
+				`list(2, 1) sortBy(block(a, b, wait(0.001); a < b))`,
+				`coroDoLater(nil); list(2, 1) sortBy(block(a, b, yield; a < b))`,
+				`list(2, 1) sortBy(block(a, b, jsfunction("return Promise.resolve(1)") call await; a < b))`,
+				`list(2, 1) sortBy(block(a, b, (W @v(a)) < b))`,
+				`list(2, 1) sortInPlaceBy(block(a, b, wait(0.001); a < b))`,
+			];
+			const results = [];
+			for (const code of variants) results.push(await ev(b, code));
+			return results.map(r => r.status === 1 && r.output.includes("can't wait or switch coroutines here"));
+		},
+		expect: (o) => o.every(Boolean) || `want every variant to raise, got ${JSON.stringify(o)}`,
+	},
+	{
+		id: "C-SORT-IN-PLACE-EXPR-CAN-WAIT",
+		claim: "sortInPlace(expr) computes every key before it sorts, so the key expression can await a pending JS Promise",
+		run: (b) => ev(b, `Lobby waitKey := method(Lobby jsfunction("return new Promise(r => setTimeout(() => r(arguments[0]), 5))") call(self) await)
+			list(3, 1, 2) sortInPlace(waitKey)`),
+		expect: is("list(1, 2, 3)"),
+	},
+	{
+		id: "C-CAUGHT-CANT-WAIT-BREAKS-EVAL",
+		claim: "After a caught `can't wait` error, a later JS await in the same eval fails with `Scheduler: nothing left to resume`",
+		run: async (b) => [
+			await ev(b, `try(list(2, 1) sortBy(block(a, b, wait(0.001); a < b)))
+				jsfunction("return Promise.resolve(5)") call await`),
+			await ev(b, `jsfunction("return Promise.resolve(5)") call await`),
+		],
+		expect: ([broken, next]) => (broken.status === 1 && broken.output.includes("nothing left to resume")
+			&& next.status === 0 && next.output === "5") || "want the same eval to fail and the next one to work",
+	},
+	{
+		id: "C-SORT-SYNC-COMPARATOR",
+		claim: "A comparator that does not wait works, including one that prints or awaits an already settled Io future",
+		run: (b) => ev(b, `f := jsfunction("return Promise.resolve(1)") call
+			wait(0.01)
+			list(list(3, 1, 2) sortBy(block(a, b, a < b)), list(3, 1, 2) sortBy(block(a, b, f await; a < b)))`),
+		expect: is("list(list(1, 2, 3), list(1, 2, 3))"),
+	},
+	{
+		id: "C-LAZY-GETTER-IN-SORT",
+		claim: "A getter that loads on first use fails inside a sortBy comparator only while its cache is cold",
+		run: (b) => ev(b, `fetchScore := method(id, ${delayed(5)} call(id * 10) await)
+			User := Object clone do(id := 0; cached := nil; score := method(if(cached isNil, cached = fetchScore(id)); cached))
+			users := list(3, 1, 2) map(i, u := User clone; u id := i; u)
+			cold := try(users sortBy(block(a, b, a score < b score)))
+			users foreach(u, u score)
+			list(cold isNil not, users sortBy(block(a, b, a score < b score)) map(id))`),
+		expect: is("list(true, list(1, 2, 3))"),
+	},
+	{
+		id: "C-PARKED-CORO-NOT-CANCELLABLE",
+		claim: "raiseException on a coroutine parked on a JS Promise does not stop it",
+		run: (b) => ev(b, `c := coroDoLater(jsfunction("return new Promise(() => {})") call await)
+			wait(0.01)
+			try(c raiseException(Exception clone setError("cancel")))
+			wait(0.01)
+			c isFinished`),
+		expect: is("false"),
+	},
+	{
 		id: "B-JS-ZERO-ARG-AUTOCALL",
 		claim: "A 0-arg message to a JSObject calls a function-valued property; use get(\"name\") to read it",
 		run: (b) => ev(b, `list(JS get("Promise") typeof, try(JS Promise) isNil)`),
@@ -519,6 +600,28 @@ export const cases = [
 		expect: (o) => (o.status === 0 && Number(o.output) > 0) || "want a timer tick on the same worker",
 	},
 	{
+		id: "B-TIMEOUT-INTERRUPTS-SLICED-LOOP",
+		claim: "With timeSlice, a foreground timeout (concurrency 1) interrupts an endless loop and the worker keeps its state",
+		loadOptions: { workers: 1, timeoutMs: 300, timeSlice: 20 },
+		run: async (b) => {
+			await define(b, `Lobby marker := 1; Lobby stuck := method(a, loop(nil))`);
+			const code = await b.ioCall("stuck").then(() => "resolved", e => e.code);
+			return { code, kept: (await b.ioEval(`Lobby hasLocalSlot("marker")`)).output };
+		},
+		expect: (o) => (o.code === "ERR_IO_TIMEOUT" && o.kept === "true") || "want a timeout on the same VM",
+	},
+	{
+		id: "B-TIMEOUT-REPLACES-WORKER-IN-SORT",
+		claim: "A foreground timeout (concurrency 1) cannot interrupt an endless loop in a sortBy comparator, even with timeSlice; it replaces the worker",
+		loadOptions: { workers: 1, timeoutMs: 300, timeSlice: 20 },
+		run: async (b) => {
+			await define(b, `Lobby marker := 1; Lobby stuck := method(a, list(2, 1) sortBy(block(x, y, loop(nil); x < y)))`);
+			const code = await b.ioCall("stuck").then(() => "resolved", e => e.code);
+			return { code, kept: (await b.ioEval(`Lobby hasLocalSlot("marker")`)).output };
+		},
+		expect: (o) => (o.code === "ERR_IO_TIMEOUT" && o.kept === "false") || "want a timeout and a fresh VM",
+	},
+	{
 		id: "B-FOREGROUND-TIMEOUT",
 		claim: "A foreground timeout rejects the job, and detached work can resume in the reused VM",
 		loadOptions: { workers: 1, timeoutMs: 250 },
@@ -640,5 +743,34 @@ export const cases = [
 		claim: "An Io block passed to JS is callable as a function",
 		run: (b) => ev(b, `jsfunction("return arguments[0](21)") call(block(x, x * 2))`),
 		expect: is("42"),
+	},
+	{
+		id: "B-NO-WAIT-IN-JS-SYNC-CALLBACK",
+		claim: "An Io block that JS runs during an Io-to-JS call cannot wait, whether JS uses its result (Array map) or not (an EventEmitter listener run by emit); the same blocks without the wait succeed, and the error reads `JS error in call`",
+		run: async (b) => {
+			// The listener wraps the block: EventEmitter calls listeners with .apply, which the
+			// Io block proxy does not support, so passing the block directly fails even without a wait.
+			const viaMap = (body) => `jsfunction("return [3, 1, 2].map(arguments[0])") call(block(x, ${body}x))`;
+			const viaEmit = (body) => `Lobby heard := false
+				jsfunction("const e = new (process.getBuiltinModule('node:events').EventEmitter)(); const f = arguments[0]; e.on('x', () => f()); e.emit('x'); return 1") call(block(${body}Lobby heard = true))
+				Lobby heard`;
+			const fails = (r) => r.status === 1 && r.output.includes("JS error in call");
+			return {
+				mapControl: (await ev(b, viaMap(""))).output === "list(3, 1, 2)",
+				emitControl: (await ev(b, viaEmit(""))).output === "true",
+				mapWaits: fails(await ev(b, viaMap("wait(0.001); "))),
+				emitWaits: fails(await ev(b, viaEmit("wait(0.001); "))),
+			};
+		},
+		expect: (o) => Object.values(o).every(Boolean) || `want both controls to succeed and both waits to fail, got ${JSON.stringify(o)}`,
+	},
+	{
+		id: "B-JS-ASYNC-CALLBACK-CAN-WAIT",
+		claim: "An Io block that JS runs later, from a timer, can wait",
+		run: (b) => ev(b, `Lobby hit := false
+			jsfunction("setTimeout(arguments[0], 0)") call(block(wait(0.01); Lobby hit = true))
+			wait(0.1)
+			Lobby hit`),
+		expect: is("true"),
 	},
 ];

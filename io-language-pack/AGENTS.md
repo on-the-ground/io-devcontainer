@@ -79,27 +79,36 @@ you have just shown, by running code, that this runtime behaves differently.
     consume the result when completion matters. [C-ATAT-RUNS-DURING-AWAIT]
     [C-ATAT-YIELD] [C-ATAT-SAME-ACTOR-ORDER]
 
+16. **A block that C or JS runs during a call never waits.** In a `sortBy`
+    comparator, or a block JS runs while an Io-to-JS call is on the stack (an
+    array callback, a listener `emit()` runs), a wait that has to suspend
+    raises: `wait`, `yield`, awaiting an unsettled JS Promise, an unready `@`
+    future. Load and await first, then pass plain values. Loop bodies
+    (`foreach`, `while`, `map`, ...) and `sortInPlace(expr)` keys can wait.
+    [C-NO-WAIT-IN-SORT] [C-LAZY-GETTER-IN-SORT] [B-NO-WAIT-IN-JS-SYNC-CALLBACK]
+    [C-WAIT-IN-CONTROL-FLOW] [C-SORT-IN-PLACE-EXPR-CAN-WAIT]
+
 ### Language traps
 
-16. `:=` creates a slot and `=` updates one (it raises if the slot is missing).
+17. `:=` creates a slot and `=` updates one (it raises if the slot is missing).
     Assigning through a clone creates a shadow slot and leaves the proto alone.
     [L-ASSIGN-UPDATE] [L-ASSIGN-SHADOWS]
-17. A mutable value (List, Map) assigned in a proto's `do(...)` is shared by every
+18. A mutable value (List, Map) assigned in a proto's `do(...)` is shared by every
     clone. Create per-instance state in `init`. [L-PROTO-SHARED-STATE]
-18. `"#{x}"` is literal text until you send `interpolate`. [L-INTERPOLATE]
-19. `try(...)` returns nil or the exception. `catch(Proto, body)` returns nil and
+19. `"#{x}"` is literal text until you send `interpolate`. [L-INTERPOLATE]
+20. `try(...)` returns nil or the exception. `catch(Proto, body)` returns nil and
     drops the body's value, so assign inside the body. Custom errors are
     `Exception clone`s and match by proto chain.
     [L-TRY-VALUE] [L-CATCH-RETURNS-NIL] [L-CATCH-ASSIGN-LOCAL] [L-CATCH-BY-PROTO]
-20. `obj do(...)` returns `obj`, not the value of its body. A `method` does not
+21. `obj do(...)` returns `obj`, not the value of its body. A `method` does not
     capture its surrounding scope; a `block` does.
     [L-DO-CONTEXT] [L-METHOD-NO-CLOSURE] [L-BLOCK-LATE-BINDING]
-21. This build has no `respondsTo`. Use `hasSlot`, which can also be used as
+22. This build has no `respondsTo`. Use `hasSlot`, which can also be used as
     an argument inside `list(...)`. [L-NO-RESPONDSTO] [B-EVAL-HASSLOT-LIST]
 
 ### Operations
 
-22. Await `loadIo` before submitting jobs. `timeoutMs` can interrupt a foreground
+23. Await `loadIo` before submitting jobs. `timeoutMs` can interrupt a foreground
     eval while detached work can continue on that VM. `closeIo()` rejects pending
     work. [B-FOREGROUND-TIMEOUT] [B-CLOSE-REJECTS-JOBS]
 

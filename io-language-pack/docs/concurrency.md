@@ -113,12 +113,66 @@ An actor can await directly and return the result. An actor that returns a JS
 Promise also works if its caller awaits that promise. [C-ACTOR-AWAITS-JS]
 [C-ACTOR-RETURNS-PROMISE]
 
+## Where a coroutine cannot wait
+
+A coroutine can park only when every frame between it and the scheduler is an
+Io heap frame. Control flow keeps its state in heap frames, so waiting inside
+`foreach`, `while`, `for`, `repeat`, `map`, `select`, a block call and `forward`
+works. [C-WAIT-IN-CONTROL-FLOW] A C or JS function that runs an Io block puts
+a native frame on that path until the block returns. Inside that block, a wait
+that has to suspend raises `can't wait or switch coroutines here`: `wait`,
+`yield`, awaiting a JS Promise that Io has not yet seen settle (even one JS has
+already resolved), and reading an `@` future that is not ready. Awaiting a
+future that has already settled does not suspend and works.
+
+Runtime blacklist for Io 2026.12.7 (callbacks that cannot wait):
+
+| Primitive | Waits in the callback | Evidence |
+|---|---|---|
+| `sortBy(block)`, `sortInPlaceBy(block)` | ❌ raises | [C-NO-WAIT-IN-SORT] |
+| `sortInPlace(expr)` | ✅ keys are computed before the C sort | [C-SORT-IN-PLACE-EXPR-CAN-WAIT] |
+| `foreach`, `while`, `for`, `repeat`, `map`, `select`, `block call`, `forward` | ✅ | [C-WAIT-IN-CONTROL-FLOW] |
+
+Recheck this table when the runtime version changes.
+
+- A comparator that only computes works, and so does awaiting a future that
+  has already settled. [C-SORT-SYNC-COMPARATOR] To sort by a value that needs
+  I/O, use `sortInPlace(expr)` or load the values first.
+- Hidden waits count too. A getter that loads on first use fails inside a
+  comparator only while its cache is cold, so the bug depends on data and
+  order. [C-LAZY-GETTER-IN-SORT] Do the I/O first, then sort plain values:
+  `rows map(r, list(r price, r)) sortBy(block(a, b, a at(0) < b at(0)))`.
+- Do not catch this error and continue. After a caught `can't wait`, a later JS
+  await in the same eval fails with `Scheduler: nothing left to resume so we
+  are exiting`. The next eval or `ioCall` is unaffected.
+  [C-CAUGHT-CANT-WAIT-BREAKS-EVAL]
+- At the JS boundary, what matters is whether JS runs the block while an
+  Io-to-JS call is still on the stack, not whether JS uses its result. An
+  `Array` `map` callback and an `EventEmitter` listener that `emit()` runs
+  during the call both fail; the error reads `JS error in call`. (Register the
+  listener as `() => f()`: `EventEmitter` calls listeners with `.apply`, which an
+  Io block proxy does not support, so a block passed directly fails even
+  without a wait.) A block that
+  JS runs later, from a timer, can wait. [B-NO-WAIT-IN-JS-SYNC-CALLBACK]
+  [B-JS-ASYNC-CALLBACK-CAN-WAIT]
+- `timeSlice` cannot interrupt a loop inside a comparator. For a foreground
+  job (`concurrency: 1`, or `ioEval`), a deadline interrupts an endless loop in
+  a loop body and the worker keeps its state; inside `sortBy` the deadline
+  replaces the worker, and its Lobby state is lost.
+  [B-TIMEOUT-INTERRUPTS-SLICED-LOOP] [B-TIMEOUT-REPLACES-WORKER-IN-SORT]
+  Concurrent calls behave differently; see `node-bridge.md`.
+
 ## Cancellation
 
 A foreground timeout can interrupt an eval. If its worker is reused, detached
 coroutines may still run and mutate that VM. Use a signal object and have
 background loops check it when they run. See `principles.md` §8 and
 `node-bridge.md` for worker deadlines. [B-FOREGROUND-TIMEOUT] [L-ASSIGN-SHADOWS]
+
+A coroutine parked on a JS Promise cannot be cancelled from Io:
+`raiseException` on it has no effect, and it resumes when the Promise settles.
+[C-PARKED-CORO-NOT-CANCELLABLE] Pass an `AbortSignal`, or have the JS side
+settle the Promise, when the wait must end early.
 
 ## Algebraic-effect style handlers
 
