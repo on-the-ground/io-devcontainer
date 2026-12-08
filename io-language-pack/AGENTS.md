@@ -111,6 +111,11 @@ you have just shown, by running code, that this runtime behaves differently.
 23. Await `loadIo` before submitting jobs. `timeoutMs` can interrupt a foreground
     eval while detached work can continue on that VM. `closeIo()` rejects pending
     work. [B-FOREGROUND-TIMEOUT] [B-CLOSE-REJECTS-JOBS]
+24. With `concurrency` above 1, a deadline does not stop the call: give host
+    Promises their own timeouts. A stuck call can get its worker replaced, which
+    rejects the other calls on it and drops Lobby state. Keep `ioCall` values
+    under 64 KB. [B-CONCURRENT-TIMEOUT-KEEPS-WORKER]
+    [B-CONCURRENT-TIMEOUT-UNBLOCKS-QUEUE] [B-BRIDGE-VALUE-LIMIT]
 
 ## Where to look
 

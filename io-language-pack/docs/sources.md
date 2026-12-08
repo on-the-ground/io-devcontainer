@@ -6,7 +6,7 @@
 |---|---|
 | `on-the-ground/iolang-lesson-learned`, `lesson_learned_1.md` … `_8.md` (8 working sessions) | Principles, rationale, and the first draft of every rule |
 | [`lesson_learned_9.md`](https://github.com/on-the-ground/iolang-lesson-learned/blob/main/lesson_learned_9.md) | Changes to the scheduler and Node bridge in the 1.0 release candidate |
-| `@on-the-ground/io-nodejs` (npm `next`, verified on 1.1.0): `bridge.mjs`, `bridge-worker.mjs`, `bridge.d.ts`, README | Bridge API and its behaviour |
+| `@on-the-ground/io-nodejs` (npm `latest`, verified on 1.1.0): `bridge.mjs`, `bridge-worker.mjs`, `io/bridge.io`, `io/call.io`, `bridge.d.ts`, README | Bridge API and its behaviour |
 | Upstream Io (`IoLanguage/io`), `agents/wasm/Bridge.md`, `llms-full.txt`, commit history | Value mapping, JSObject API, runtime versions |
 | Runs on the pinned runtime (`checks/cases.mjs`, probes during authoring) | Final say on every tagged rule |
 
@@ -65,7 +65,7 @@ New findings while verifying (not in the notes):
 
 | Component | Verified |
 |---|---|
-| `@on-the-ground/io-nodejs` | `1.1.0` (npm `next`) |
+| `@on-the-ground/io-nodejs` | `1.1.0` (npm `latest`) |
 | Bundled Node WASM | `@iolanguage/io@2026.12.7` |
 | Io source for CLI and browser REPL | `d04d311640c0591de09514a2bf045ae4bfa8f9c4`, the npm runtime's source revision |
 | Node.js | 24 |
@@ -83,6 +83,11 @@ RC uses the tick scheduler and loads its compatible WASM from
 - UTF-8 comments and `hasSlot` inside `list` work. Keep string literals ASCII.
   [L-SOURCE-UTF8-COMMENT] [L-SOURCE-ASCII-STRING] [B-EVAL-HASSLOT-LIST]
 - `ioCall` only dispatches allowed Lobby methods. [B-CALL-LOBBY-METHOD]
+
+1.1.0 adds worker replacement for concurrent deadlines and size-limit error
+codes. [B-CONCURRENT-TIMEOUT-KEEPS-WORKER] [B-CONCURRENT-TIMEOUT-UNBLOCKS-QUEUE]
+[B-CONCURRENT-TIMEOUT-REPLACES-BLOCKED-WORKER] [B-REPLACED-WORKER-HOLDS-KEY]
+[B-BRIDGE-VALUE-LIMIT]
 
 ## Keeping the pack honest
 

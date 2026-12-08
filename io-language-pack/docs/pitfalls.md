@@ -11,6 +11,7 @@ Search this page for the symptom you see. Ids in brackets are checks:
 | Literal text is corrupted even though eval succeeded | Non-ASCII content in an Io string literal [L-SOURCE-ASCII-STRING] | Pass the text as data [L-TEXT-AS-DATA]. UTF-8 comments work [L-SOURCE-UTF8-COMMENT] |
 | `loadIo` rejects with `ENOENT` | Relative `ioFiles` path, resolved against `process.cwd()` [B-IOFILES-CWD] | Build absolute paths: `fileURLToPath(new URL("./x.io", import.meta.url))` |
 | `Error: input too long (max 65535 bytes)` / status -1 | One eval or one file is over 64 KB [B-EVAL-INPUT-LIMIT] | Split the file and list every part in `ioFiles` |
+| `RangeError` with `ERR_IO_ARGS_TOO_LARGE` or `ERR_IO_RESULT_TOO_LARGE` | An `ioCall` value is over the 65536-byte bridge buffer [B-BRIDGE-VALUE-LIMIT] | Pass large data by reference or in parts (`node-bridge.md`) |
 | Works in `io -e`, fails through io-nodejs | The CLI is a different build: UTF-8 is fine there and `JS` is missing | Test bridge code through io-nodejs (`node-bridge.md` § "Running a snippet") |
 
 ## Wrong or missing results
@@ -48,7 +49,9 @@ Search this page for the symptom you see. Ids in brackets are checks:
 | `Scheduler: nothing left to resume so we are exiting` after a caught error | The eval caught a `can't wait` error and awaited later [C-CAUGHT-CANT-WAIT-BREAKS-EVAL] | Do not catch it and continue; fix the waiting callback |
 | N I/O calls take N × latency | Awaits are sequential [C-AWAITS-SEQUENTIAL] | Create all Promises first, then await [C-START-THEN-AWAIT], or `JS get("Promise") all(list(...)) await` [C-PROMISE-ALL] |
 | `JS Promise all(...)` fails strangely | 0-arg message auto-calls `Promise()` [B-JS-ZERO-ARG-AUTOCALL] | `JS get("Promise") all(...)` |
-| `ioCall` waits on a Promise that never settles or runs an infinite loop | The job has no deadline | Set `timeoutMs` and a positive `timeSlice` in `loadIo` [B-FOREGROUND-TIMEOUT] [B-TIME-SLICE]. With `concurrency` above 1 the deadline only rejects the caller (`node-bridge.md`) |
+| `ioCall` waits on a Promise that never settles or runs an infinite loop | The job has no deadline | Set `timeoutMs` and a positive `timeSlice` in `loadIo` [B-FOREGROUND-TIMEOUT] [B-TIME-SLICE]. With `concurrency` above 1 the call keeps running after its deadline; see `node-bridge.md` for when the worker is replaced [B-CONCURRENT-TIMEOUT-KEEPS-WORKER] |
+| `Io worker replaced: …` rejects a call that did not time out | Another call on the same worker timed out and blocked the worker or queued jobs [B-CONCURRENT-TIMEOUT-UNBLOCKS-QUEUE] [B-CONCURRENT-TIMEOUT-REPLACES-BLOCKED-WORKER] | Give host Promises their own timeouts; keep comparators free of loops |
+| `ERR_IO_WORKER_STOPPING` | A replaced worker is still inside a synchronous host call, so its keys wait [B-REPLACED-WORKER-HOLDS-KEY] | Avoid long synchronous host calls in Io; use the async API |
 
 | Independent requests queue on one worker | Default `concurrency` is 1 [B-CALLS-SERIAL-PER-WORKER] | Increase `concurrency` for overlapping waits, or add `workers` for parallel VMs [B-CONCURRENT-CALLS-PER-WORKER] |
 
