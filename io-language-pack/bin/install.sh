@@ -11,8 +11,9 @@ TARGET_HOME="$(getent passwd "$TARGET_USER" | cut -d: -f6 || true)"
 
 # 1. Record what this pack is running against. Agents compare this with the
 #    versions the docs were verified on (see README.md) and run io-pack-check.
+IO_COMMIT="$(git -C "$IO_HOME" rev-parse HEAD)"
 {
-	echo "io_commit=$(git -C "$IO_HOME" rev-parse HEAD)"
+	echo "io_commit=$IO_COMMIT"
 	node - "$IO_NODEJS_HOME" <<'NODE'
 const { createRequire } = require("node:module");
 const { join } = require("node:path");
