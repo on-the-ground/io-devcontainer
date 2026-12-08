@@ -184,5 +184,5 @@ the context, or a signal object, to the actor explicitly instead.
 
 ## Runtime versions
 
-This pack targets io-nodejs 1.0.0-rc.1 and its bundled Io 2026.12.7. The
+This pack targets io-nodejs 1.1.0 and its bundled Io 2026.12.7. The
 historical scheduler and its limitations are recorded in `sources.md`.

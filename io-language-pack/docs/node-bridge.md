@@ -1,6 +1,6 @@
 # Embedding Io in Node.js with `@on-the-ground/io-nodejs`
 
-Applies to io-nodejs 1.0.0-rc.1 with bundled `@iolanguage/io` 2026.12.7.
+Applies to io-nodejs 1.1.0 with bundled `@iolanguage/io` 2026.12.7.
 The image provides a reference copy in `/opt/io-nodejs`. Install the same exact
 io-nodejs version in your own Node project. The loader defaults to the bundled
 WASM and accepts a scheduler-compatible filesystem path as an override.

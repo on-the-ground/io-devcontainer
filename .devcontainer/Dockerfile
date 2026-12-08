@@ -3,7 +3,7 @@ FROM mcr.microsoft.com/devcontainers/typescript-node
 ARG WASI_SDK_VERSION=33
 # Source revision used to publish @iolanguage/io 2026.12.7.
 ARG IO_REF=d04d311640c0591de09514a2bf045ae4bfa8f9c4
-ARG IO_NODEJS_VERSION=1.0.0-rc.1
+ARG IO_NODEJS_VERSION=1.1.0
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV WASI_SDK_ROOT=/opt/wasi-sdk

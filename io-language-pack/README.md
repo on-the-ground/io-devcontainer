@@ -53,7 +53,7 @@ io-pack-check --json       # for tools
 node examples/orders/test.mjs
 ```
 
-The pack targets `@on-the-ground/io-nodejs` 1.0.0-rc.1 with bundled
+The pack targets `@on-the-ground/io-nodejs` 1.1.0 with bundled
 `@iolanguage/io` 2026.12.7. The image uses exact versions. Re-run the checks
 when changing the bridge, WASM or source revision. `VERSIONS` records the image's
 defaults.
