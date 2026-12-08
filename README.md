@@ -86,6 +86,10 @@ The build context is the repository root:
 docker build -f .devcontainer/Dockerfile -t joohyungpark/io-devcontainer:latest .
 ```
 
+For builds through an HTTPS proxy that uses a custom CA, pass a trusted certificate
+bundle with `--secret id=io_build_ca,src=/path/to/ca-bundle.pem`. BuildKit mounts the
+bundle for dependency downloads and leaves it out of the resulting image.
+
 | Build arg | Default | Meaning |
 |---|---|---|
 | `IO_REF` | `d04d311…` | Io source revision for the CLI and browser REPL. This is the source of the bundled Node runtime, `@iolanguage/io` 2026.12.7. |

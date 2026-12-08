@@ -5,6 +5,7 @@
 | Source | Used for |
 |---|---|
 | `on-the-ground/iolang-lesson-learned`, `lesson_learned_1.md` … `_8.md` (8 working sessions) | Principles, rationale, and the first draft of every rule |
+| [`lesson_learned_9.md`](https://github.com/on-the-ground/iolang-lesson-learned/blob/main/lesson_learned_9.md) | Changes to the scheduler and Node bridge in the 1.0 release candidate |
 | `@on-the-ground/io-nodejs` (npm `next`, verified on 1.0.0-rc.1): `bridge.mjs`, `bridge-worker.mjs`, `bridge.d.ts`, README | Bridge API and its behaviour |
 | Upstream Io (`IoLanguage/io`), `agents/wasm/Bridge.md`, `llms-full.txt`, commit history | Value mapping, JSObject API, runtime versions |
 | Runs on the pinned runtime (`checks/cases.mjs`, probes during authoring) | Final say on every tagged rule |
@@ -21,6 +22,7 @@ Mapping from notes to docs:
 | 6 | Proto API, `withHandler`/`signal`, actor boundaries, AbortSignal, trust boundary, stackless evaluator, `@@` conditions | `language.md`, `concurrency.md`, `principles.md` §5, §8 |
 | 7 | Scheduler queue order, why JSYielder starves | `concurrency.md` § "`@@`: fire-and-forget" |
 | 8 | `bridge.mjs` vs `_bridge.mjs`, teardown, reference passing, blocks vs methods, `interpolate`, `ioCall` output | `node-bridge.md`, `language.md` |
+| 9 | Tick scheduling, JS Promise waits, worker concurrency, output isolation and cancellation | `concurrency.md`, `node-bridge.md`, `rationale.md` |
 
 ## Historical corrections on io-nodejs 0.3.0
 
