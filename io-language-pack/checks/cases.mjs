@@ -338,7 +338,7 @@ export const cases = [
 	},
 	{
 		id: "C-NO-WAIT-IN-SORT",
-		claim: "A sortBy or sortInPlaceBy comparator cannot wait: wait, yield, a JS await or an unready @ future raises",
+		claim: "A sortBy or sortInPlaceBy comparator cannot suspend: wait, yield, awaiting a JS Promise that Io has not seen settle (even an already resolved one) or an unready @ future raises",
 		run: async (b) => {
 			await define(b, `Lobby W := Object clone do(v := method(x, x))`);
 			// One eval per variant: after a caught failure, the rest of that eval is unreliable [C-CAUGHT-CANT-WAIT-BREAKS-EVAL].
@@ -354,6 +354,13 @@ export const cases = [
 			return results.map(r => r.status === 1 && r.output.includes("can't wait or switch coroutines here"));
 		},
 		expect: (o) => o.every(Boolean) || `want every variant to raise, got ${JSON.stringify(o)}`,
+	},
+	{
+		id: "C-SORT-IN-PLACE-EXPR-CAN-WAIT",
+		claim: "sortInPlace(expr) computes every key before it sorts, so the key expression can await a pending JS Promise",
+		run: (b) => ev(b, `Lobby waitKey := method(Lobby jsfunction("return new Promise(r => setTimeout(() => r(arguments[0]), 5))") call(self) await)
+			list(3, 1, 2) sortInPlace(waitKey)`),
+		expect: is("list(1, 2, 3)"),
 	},
 	{
 		id: "C-CAUGHT-CANT-WAIT-BREAKS-EVAL",
@@ -594,7 +601,7 @@ export const cases = [
 	},
 	{
 		id: "B-TIMEOUT-INTERRUPTS-SLICED-LOOP",
-		claim: "With timeSlice, a timeout interrupts an endless loop and the worker keeps its state",
+		claim: "With timeSlice, a foreground timeout (concurrency 1) interrupts an endless loop and the worker keeps its state",
 		loadOptions: { workers: 1, timeoutMs: 300, timeSlice: 20 },
 		run: async (b) => {
 			await define(b, `Lobby marker := 1; Lobby stuck := method(a, loop(nil))`);
@@ -605,7 +612,7 @@ export const cases = [
 	},
 	{
 		id: "B-TIMEOUT-REPLACES-WORKER-IN-SORT",
-		claim: "An endless loop in a sortBy comparator cannot be interrupted even with timeSlice; a timeout replaces the worker",
+		claim: "A foreground timeout (concurrency 1) cannot interrupt an endless loop in a sortBy comparator, even with timeSlice; it replaces the worker",
 		loadOptions: { workers: 1, timeoutMs: 300, timeSlice: 20 },
 		run: async (b) => {
 			await define(b, `Lobby marker := 1; Lobby stuck := method(a, list(2, 1) sortBy(block(x, y, loop(nil); x < y)))`);
@@ -739,13 +746,16 @@ export const cases = [
 	},
 	{
 		id: "B-NO-WAIT-IN-JS-SYNC-CALLBACK",
-		claim: "An Io block that JS calls synchronously cannot wait; the error reads `JS error in call`",
-		run: (b) => ev(b, `jsfunction("return [3, 1, 2].map(arguments[0])") call(block(x, wait(0.001); x))`),
-		expect: (o) => (o.status === 1 && o.output.includes("JS error in call")) || "want an Io exception from the JS call",
+		claim: "An Io block that JS runs during an Io-to-JS call cannot wait, whether JS uses its result (Array map) or not (an EventEmitter listener run by emit); the error reads `JS error in call`",
+		run: async (b) => [
+			await ev(b, `jsfunction("return [3, 1, 2].map(arguments[0])") call(block(x, wait(0.001); x))`),
+			await ev(b, `jsfunction("const e = new (process.getBuiltinModule('node:events').EventEmitter)(); e.on('x', arguments[0]); e.emit('x'); return 1") call(block(wait(0.001); nil))`),
+		].map(r => r.status === 1 && r.output.includes("JS error in call")),
+		expect: (o) => o.every(Boolean) || `want an Io exception from each JS call, got ${JSON.stringify(o)}`,
 	},
 	{
 		id: "B-JS-ASYNC-CALLBACK-CAN-WAIT",
-		claim: "An Io block run by a JS timer can wait",
+		claim: "An Io block that JS runs later, from a timer, can wait",
 		run: (b) => ev(b, `Lobby hit := false
 			jsfunction("setTimeout(arguments[0], 0)") call(block(wait(0.01); Lobby hit = true))
 			wait(0.1)

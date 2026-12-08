@@ -79,12 +79,14 @@ you have just shown, by running code, that this runtime behaves differently.
     consume the result when completion matters. [C-ATAT-RUNS-DURING-AWAIT]
     [C-ATAT-YIELD] [C-ATAT-SAME-ACTOR-ORDER]
 
-16. **A callback whose return value C or JS uses never waits.** In a `sortBy`
-    comparator or a block JS calls synchronously, `wait`, `yield`, JS `await`
-    and unready `@` futures raise. Load and await first, then pass plain values.
-    Loop bodies (`foreach`, `while`, `map`, ...) can wait.
+16. **A block that C or JS runs during a call never waits.** In a `sortBy`
+    comparator, or a block JS runs while an Io-to-JS call is on the stack (an
+    array callback, a listener `emit()` runs), a wait that has to suspend
+    raises: `wait`, `yield`, awaiting an unsettled JS Promise, an unready `@`
+    future. Load and await first, then pass plain values. Loop bodies
+    (`foreach`, `while`, `map`, ...) and `sortInPlace(expr)` keys can wait.
     [C-NO-WAIT-IN-SORT] [C-LAZY-GETTER-IN-SORT] [B-NO-WAIT-IN-JS-SYNC-CALLBACK]
-    [C-WAIT-IN-CONTROL-FLOW]
+    [C-WAIT-IN-CONTROL-FLOW] [C-SORT-IN-PLACE-EXPR-CAN-WAIT]
 
 ### Language traps
 

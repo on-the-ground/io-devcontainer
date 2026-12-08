@@ -131,10 +131,24 @@ caller and the background job retains its slot until it finishes. Await
 `closeIo()` before creating a fresh pool. [B-FOREGROUND-TIMEOUT]
 [B-CONCURRENT-CALLS-PER-WORKER] [B-CLOSE-REJECTS-JOBS]
 
-With a positive `timeSlice`, a deadline interrupts an endless loop and the
-worker keeps its state. A loop inside a `sortBy` comparator cannot be
-interrupted, so the deadline replaces that worker and its Lobby state is lost.
+For a foreground job (`concurrency: 1`, or `ioEval`) with a positive
+`timeSlice`, a deadline interrupts an endless loop and the worker keeps its
+state. A loop inside a `sortBy` comparator cannot be interrupted, so the
+deadline replaces that worker and its Lobby state is lost.
 [B-TIMEOUT-INTERRUPTS-SLICED-LOOP] [B-TIMEOUT-REPLACES-WORKER-IN-SORT]
+
+With `concurrency` above 1, the image's io-nodejs 1.0.0-rc.1 applies the
+deadline to the caller only. Measured with `timeoutMs: 300` and
+`timeSlice: 20`, not covered by a check:
+
+- A CPU loop keeps running after its caller gets `ERR_IO_TIMEOUT`. Other calls
+  still run on that worker, but an `ioEval` waits for an idle worker forever.
+- A loop inside a `sortBy` comparator blocks the worker thread. Every later job
+  on it times out or waits, and the worker is not replaced.
+- A call parked on a Promise that never settles holds its slot and its `key`.
+
+Give host Promises their own timeouts and keep comparators free of loops. Recheck
+this when upgrading io-nodejs.
 
 ## HTTP adapter skeleton
 
