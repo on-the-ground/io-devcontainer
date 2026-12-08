@@ -11,10 +11,17 @@ TARGET_HOME="$(getent passwd "$TARGET_USER" | cut -d: -f6 || true)"
 
 # 1. Record what this pack is running against. Agents compare this with the
 #    versions the docs were verified on (see README.md) and run io-pack-check.
-pkg="$IO_NODEJS_HOME/node_modules/@on-the-ground/io-nodejs/package.json"
+IO_COMMIT="$(git -C "$IO_HOME" rev-parse HEAD)"
 {
-	echo "io_commit=$(git -C "$IO_HOME" rev-parse HEAD 2>/dev/null || echo unknown)"
-	echo "io_nodejs=$(node -p "require('$pkg').version" 2>/dev/null || echo unknown)"
+	echo "io_commit=$IO_COMMIT"
+	node - "$IO_NODEJS_HOME" <<'NODE'
+const { createRequire } = require("node:module");
+const { join } = require("node:path");
+const resolvePackage = createRequire(join(process.argv[2], "package.json"));
+console.log("io_nodejs=" + resolvePackage(join(process.argv[2], "node_modules/@on-the-ground/io-nodejs/package.json")).version);
+console.log("io_runtime=" + resolvePackage("@iolanguage/io/package.json").version);
+console.log("io_wasm=" + (process.env.IO_WASM || resolvePackage.resolve("@iolanguage/io/io_browser.wasm")));
+NODE
 	echo "built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 } > "$PACK/VERSIONS"
 

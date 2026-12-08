@@ -18,10 +18,8 @@ OutOfStock := DomainError clone
 // guarded(block(...)): run the block; turn every exception into a Result.
 // DomainErrors become {"ok":false,"error":...}; anything else also gets
 // "internal":true so the adapter can answer 500.
-// Why catch everything here: after a JS await, an exception that escapes to
-// io-nodejs is not reliably reported as a failure (pitfalls.md).
-// Why a block and not a lazy argument (call evalArgAt): a try around a lazy
-// argument does not catch a rejected JS Promise; around "body call" it does.
+// Return the same Result shape for validation errors and asynchronous failures.
+// The block captures the entry method's arguments and locals.
 Lobby guarded := method(body,
     out := nil
     e := try(out = body call)

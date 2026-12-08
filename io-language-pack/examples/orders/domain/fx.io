@@ -1,5 +1,5 @@
 // Io-side effect adapter (the exception, not the default; see principles.md 3).
-// Fx rate returns a JS Promise from a plain method; it never awaits itself.
+// Fx rate returns a pending JS Promise so the caller can overlap requests.
 // convertAll starts every request first, then awaits, so the waits overlap.
 
 Fx := Object clone do(

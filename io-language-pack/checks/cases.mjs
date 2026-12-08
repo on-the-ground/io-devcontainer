@@ -5,7 +5,7 @@
 // case shape:
 //   id, claim        - id used in the docs, one-line statement of the claim
 //   loadOptions      - options for loadIo (default { workers: 1 })
-//   run(bridge)      - returns the observed value
+//   run(bridge, wasmPath) - returns the observed value
 //   expect(observed) - true if the claim holds, otherwise a short reason
 //   expectError(err) - optional: the claim is that loadIo/run throws
 
@@ -35,17 +35,16 @@ export const cases = [
 		expect: is("list(false, 1)"),
 	},
 	{
-		id: "L-SOURCE-ASCII-COMMENT",
-		claim: "A non-ASCII character in a comment breaks parsing of the code around it",
+		id: "L-SOURCE-UTF8-COMMENT",
+		claim: "Non-ASCII text in a comment leaves the surrounding code intact",
 		run: (b) => ev(b, `x := 1 // 한글 comment\nx + 1`),
-		expect: notOk,
+		expect: is("2"),
 	},
 	{
 		id: "L-SOURCE-ASCII-STRING",
-		claim: "A non-ASCII character in a string literal fails the eval (memory error)",
+		claim: "A non-ASCII string literal can produce corrupted text even with status 0",
 		run: (b) => ev(b, `"한글" .. "!"`),
-		expect: notOk,
-		expectError: () => true,
+		expect: (o) => (o.status === 0 && o.output !== "한글!") || "want the observed successful eval with corrupted output",
 	},
 	{
 		id: "L-TEXT-AS-DATA",
@@ -203,15 +202,15 @@ export const cases = [
 		expect: is("1"),
 	},
 	{
-		id: "C-ATAT-AWAIT-NO-TURN",
-		claim: "Awaiting a JS Promise does not give a queued @@ message a turn",
+		id: "C-ATAT-RUNS-DURING-AWAIT",
+		claim: "A pending JS Promise gives queued @@ work a scheduler turn",
 		run: (b) => ev(b, `W := Object clone do(hits := 0; run := method(hits = hits + 1)); W @@run; ${delayed(20)} call(1) await; W hits`),
-		expect: is("0"),
+		expect: is("1"),
 	},
 	{
-		id: "C-ATAT-AWAIT-THEN-YIELD",
-		claim: "After an await, an explicit `yield` runs the queued @@ message",
-		run: (b) => ev(b, `W := Object clone do(hits := 0; run := method(hits = hits + 1)); W @@run; ${delayed(20)} call(1) await; yield; W hits`),
+		id: "C-BACKGROUND-RUNS-DURING-AWAIT",
+		claim: "A background coroutine can run while the foreground waits on a JS Promise",
+		run: (b) => ev(b, `Lobby hits := 0; coroDoLater(Lobby hits = 1); ${delayed(20)} call(1) await; Lobby hits`),
 		expect: is("1"),
 	},
 	{
@@ -276,13 +275,19 @@ export const cases = [
 	},
 	{
 		id: "C-ACTOR-AWAITS-JS",
-		claim: "An actor that awaits a JS Promise itself silently loses results on its next message",
-		run: (b) => ev(b, `S := Object clone do(work := method(n, ${delayed(20)} call(n) await)); a := S @work(1); c := S @work(2); a + c`),
-		expect: (o) => !(o.status === 0 && o.output === "3") || "it worked (status 0, 3)",
+		claim: "An actor can await a JS Promise inside its method and return the value on successive messages",
+		run: (b) => ev(b, `S := Object clone do(work := method(n, ${delayed(20)} call(n) await)); a := S @work(1); c := S @work(2); x := a + 0; y := c + 0; x + y`),
+		expect: is("3"),
+	},
+	{
+		id: "C-WAIT-TIMER",
+		claim: "wait(seconds) resumes after the timer without polling",
+		run: (b) => elapsed(() => ev(b, `wait(0.04); 7`)),
+		expect: (o) => (o.value.status === 0 && o.value.output === "7" && o.ms >= 35) || "want 7 after the timer",
 	},
 	{
 		id: "C-AWAITS-SEQUENTIAL",
-		claim: "Each JS await suspends the whole VM, so awaits run one after another",
+		claim: "Dependent awaits in one coroutine run one after another",
 		run: (b) => elapsed(() => ev(b, `p := method(n, ${delayed(150)} call(n) await); p(1) + p(2)`)),
 		expect: (o) => (o.value.output === "3" && o.ms >= 280) || `want 3 after >= 280 ms (two 150 ms waits)`,
 	},
@@ -293,10 +298,10 @@ export const cases = [
 		expect: (o) => (o.value.output === "3" && o.ms < 280) || `want 3 in < 280 ms`,
 	},
 	{
-		id: "C-ERROR-AFTER-AWAIT-LOST",
-		claim: "An exception that escapes after a JS await is reported as success (status 0), not as an error",
+		id: "C-ERROR-AFTER-AWAIT",
+		claim: "An uncaught exception after a JS await appears in the eval error",
 		run: (b) => ev(b, `jsfunction("return Promise.resolve(1)") call await; Exception raise("after await")`),
-		expect: (o) => o.status === 0 || "it was reported (non-zero status)",
+		expect: (o) => (o.status === 1 && o.output.includes("after await")) || "want status 1 and the exception message",
 	},
 	{
 		id: "C-TRY-CATCHES-REJECT",
@@ -305,10 +310,10 @@ export const cases = [
 		expect: is("3"),
 	},
 	{
-		id: "C-TRY-LAZY-ARG-MISSES-REJECT",
-		claim: "try around `call evalArgAt(n)` does NOT catch a rejected await in that argument",
+		id: "C-TRY-LAZY-ARG-CATCHES-REJECT",
+		claim: "try around call evalArgAt(n) catches a rejected await in that argument",
 		run: (b) => ev(b, `h := method(out := "none"; e := try(call evalArgAt(0)); e catch(Exception, out = "caught"); out); h(jsfunction("return Promise.reject(new Error('zz'))") call await)`),
-		expect: (o) => !(o.status === 0 && o.output === "caught") || "it was caught",
+		expect: is("caught"),
 	},
 	{
 		id: "C-PROMISE-ALL",
@@ -324,19 +329,17 @@ export const cases = [
 	},
 	{
 		id: "C-PRINTLN-BEFORE-AWAIT",
-		claim: "println output written before an await is dropped from the eval's output",
+		claim: "println output written before an await stays in the eval's output",
 		run: (b) => ev(b, `"before" println; jsfunction("return Promise.resolve(1)") call await`),
-		expect: is("1"),
+		expect: is("before"),
 	},
 
 	// ------------------------------------------------------------------ bridge
 	{
-		id: "B-EVAL-CAN-HANG",
-		claim: "Some evals never return (here: `list(Lobby hasSlot(\"x\"))`) and ioCall has no timeout",
-		timeoutMs: 2000,
+		id: "B-EVAL-HASSLOT-LIST",
+		claim: "A hasSlot result can be used directly as a list argument",
 		run: (b) => ev(b, `list(Lobby hasSlot("x"))`),
-		expect: (o) => `it returned ${JSON.stringify(o)}`,
-		expectError: (e) => e.message.startsWith("TIMEOUT") || "want a timeout",
+		expect: is("list(false)"),
 	},
 	{
 		id: "B-PUBLIC-API",
@@ -404,14 +407,13 @@ export const cases = [
 	},
 	{
 		id: "B-CALL-RETURNS-STRING",
-		claim: "ioCall resolves to a string, never a JS number/object; nil becomes \"\"",
+		claim: "ioCall resolves to a string; nil and the empty string become \"\", and line breaks are preserved",
 		run: async (b) => {
-			await define(b, `Lobby f := method(args, 40 + 2); Lobby g := method(args, nil)`);
-			const r = await b.ioCall("f", {});
-			const n = await b.ioCall("g", {});
-			return `${typeof r}:${r}|${JSON.stringify(n)}`;
+			await define(b, `Lobby number := method(args, 40 + 2); Lobby nothing := method(args, nil);
+				Lobby empty := method(args, ""); Lobby lines := method(args, "one\\ntwo\\n")`);
+			return Promise.all(["number", "nothing", "empty", "lines"].map(name => b.ioCall(name)));
 		},
-		expect: (o) => o === 'string:42|""' || 'want string:42|""',
+		expect: (o) => JSON.stringify(o) === JSON.stringify(["42", "", "", "one\ntwo\n"]) || "want text, empty string twice, and both line breaks",
 	},
 	{
 		id: "B-CALL-RETURN-JSON",
@@ -423,13 +425,13 @@ export const cases = [
 		expect: (o) => (o[0].includes("Map_0x") && o[1] === '{"ok":true}') || "want a Map dump, then {\"ok\":true}",
 	},
 	{
-		id: "B-CALL-PRINTLN-REPLACES",
-		claim: "If an ioCall method prints, the printed text comes back and the return value is lost",
+		id: "B-CALL-PRINTLN-INDEPENDENT",
+		claim: "ioCall returns the method value independently of println output",
 		run: async (b) => {
 			await define(b, `Lobby f := method(args, "log line" println; "value")`);
 			return b.ioCall("f", {});
 		},
-		expect: (o) => o === "log line" || "want \"log line\"",
+		expect: (o) => o === "value" || "want the returned value",
 	},
 	{
 		id: "B-LOG-VIA-CONSOLE",
@@ -451,23 +453,23 @@ export const cases = [
 	},
 	{
 		id: "B-CALL-THROWS",
-		claim: "ioCall rejects when the Io method raises",
+		claim: "ioCall rejects when the Io method raises after an await",
 		run: async (b) => {
-			await define(b, `Lobby f := method(args, Exception raise("invalid order"))`);
+			await define(b, `Lobby f := method(args, JS get("Promise") resolve(0) await; Exception raise("invalid order"))`);
 			return b.ioCall("f", {});
 		},
 		expect: (o) => `resolved with ${JSON.stringify(o)}`,
 		expectError: (e) => e.message.includes("invalid order") || "error does not mention the Io message",
 	},
 	{
-		id: "B-METHOD-NAME-IS-CODE",
-		claim: "ioCall's method name is pasted into Io source: never pass untrusted text there",
+		id: "B-CALL-LOBBY-METHOD",
+		claim: "ioCall accepts local Lobby methods and rejects unknown names, inherited slots and data slots",
 		run: async (b) => {
-			await define(b, `Lobby f := method(a, "f")`);
-			await b.ioCall(`f(nil); Lobby injected := true; f`, {});
-			return ev(b, `Lobby hasSlot("injected")`);
+			await define(b, `Lobby f := method(a, "f"); Lobby dataSlot := 7`);
+			const calls = await Promise.allSettled(["f", "missingMethod", "type", "dataSlot", "f()"].map(name => b.ioCall(name)));
+			return calls.map(c => c.status).join(",");
 		},
-		expect: is("true"),
+		expect: (o) => o === "fulfilled,rejected,rejected,rejected,rejected" || "want only the local method to resolve",
 	},
 	{
 		id: "B-STATE-PERSISTS",
@@ -481,13 +483,66 @@ export const cases = [
 	},
 	{
 		id: "B-CALLS-SERIAL-PER-WORKER",
-		claim: "One worker runs one call at a time; concurrent ioCalls queue behind each other",
+		claim: "With the default concurrency of 1, calls on one worker queue behind each other",
 		run: async (b) => {
 			await define(b, `Lobby f := method(a, ${delayed(100)} call(a at("n")) await)`);
 			return elapsed(() => Promise.all([1, 2, 3].map((n) => b.ioCall("f", { n }))));
 		},
 		expect: (o) => (o.value.join(",") === "1,2,3" && o.ms >= 280) || "want 1,2,3 after >= 280 ms",
 	},
+	{
+		id: "B-CONCURRENT-CALLS-PER-WORKER",
+		claim: "concurrency lets independent calls overlap in one worker",
+		loadOptions: { workers: 1, concurrency: 2 },
+		run: async (b) => {
+			await define(b, `Lobby f := method(a, ${delayed(130)} call(a at("n")) await)`);
+			return elapsed(() => Promise.all([1, 2].map(n => b.ioCall("f", { n }))));
+		},
+		expect: (o) => (o.value.join(",") === "1,2" && o.ms < 225) || "want both results with overlapping waits",
+	},
+	{
+		id: "B-KEYED-CALLS",
+		claim: "A key keeps calls ordered on the same worker even when concurrency is enabled",
+		loadOptions: { workers: 2, concurrency: 2 },
+		run: async (b) => {
+			const key = { key: "counter" };
+			await b.ioEval(`Lobby count := 0; Lobby increment := method(a, before := Lobby count; ${delayed(20)} call(0) await; Lobby count = before + 1)`, key);
+			return Promise.all([b.ioCall("increment", {}, key), b.ioCall("increment", {}, key)]);
+		},
+		expect: (o) => o.join(",") === "1,2" || "want ordered updates to the same counter",
+	},
+	{
+		id: "B-TIME-SLICE",
+		claim: "timeSlice allows a JS timer to fire during CPU-bound evaluation in its worker",
+		loadOptions: { workers: 1, timeSlice: 10 },
+		run: (b) => ev(b, `jsfunction("globalThis.ticks = 0; globalThis.timer = setInterval(() => ticks++, 1)") call; for(i, 1, 1000000, i * i); jsfunction("clearInterval(timer); return ticks") call`),
+		expect: (o) => (o.status === 0 && Number(o.output) > 0) || "want a timer tick on the same worker",
+	},
+	{
+		id: "B-FOREGROUND-TIMEOUT",
+		claim: "A foreground timeout rejects the job, and detached work can resume in the reused VM",
+		loadOptions: { workers: 1, timeoutMs: 250 },
+		run: async (b) => {
+			await define(b, `Lobby done := false; Lobby f := method(a,
+				coroDoLater(jsfunction("return new Promise(resolve => { globalThis.releaseCheck = resolve })") call await; Lobby done = true)
+				jsfunction("return new Promise(() => {})") call await)`);
+			const code = await b.ioCall("f").then(() => "resolved", e => e.code);
+			const result = await b.ioEval(`JS releaseCheck(0); wait(0.03); Lobby done`);
+			return { code, result };
+		},
+		expect: (o) => (o.code === "ERR_IO_TIMEOUT" && o.result.status === 0 && o.result.output === "true") || "want a timeout followed by completion of the detached work",
+	},
+	{
+		id: "B-CLOSE-REJECTS-JOBS",
+		claim: "closeIo rejects both in-flight and queued public jobs",
+		run: async (b) => {
+			const settled = Promise.allSettled([b.ioEval(`jsfunction("return new Promise(() => {})") call await`), b.ioEval("7")]);
+			await b.closeIo();
+			return (await settled).map(r => r.status).join(",");
+		},
+		expect: (o) => o === "rejected,rejected" || "want both jobs to reject",
+	},
+
 	{
 		id: "B-WORKERS-ISOLATED",
 		claim: "Each worker is a separate VM: Lobby state is not shared between workers",
@@ -512,7 +567,7 @@ export const cases = [
 	},
 	{
 		id: "B-DEFAULT-WORKERS",
-		claim: "loadIo without options starts two workers (the README says one)",
+		claim: "loadIo without options starts two workers",
 		loadOptions: undefined,
 		run: async (b) => {
 			const code = `Lobby n := if(Lobby hasSlot("n"), Lobby n + 1, 1); n`;
@@ -528,6 +583,18 @@ export const cases = [
 		run: async () => "loaded",
 		expect: () => "loadIo resolved",
 		expectError: (e) => e.message.includes("ENOENT") || "want ENOENT",
+	},
+	{
+		id: "B-LOAD-FAILURE-RETRY",
+		claim: "A failed loadIo releases its pool so loadIo can retry immediately",
+		run: async (b, wasmPath) => {
+			await b.closeIo();
+			const error = await b.loadIo(wasmPath, { workers: 2, ioFiles: ["io-pack-check-no-such-file.io"] })
+				.then(() => "loaded", e => e.message);
+			await b.loadIo(wasmPath, { workers: 2 });
+			return { error, result: await ev(b, "1 + 1") };
+		},
+		expect: (o) => (o.error.includes("ENOENT") && is("2")(o.result) === true) || "want failed file load followed by a successful eval",
 	},
 	{
 		id: "B-JS-GLOBALS",

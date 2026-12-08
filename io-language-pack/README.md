@@ -53,9 +53,10 @@ io-pack-check --json       # for tools
 node examples/orders/test.mjs
 ```
 
-The pack was verified on Io `18646aa` + io-nodejs 0.3.0. The image installs
-io-nodejs from the npm `latest` tag at build time. If a newer release changes
-behaviour, `io-pack-check` shows which rules went stale.
+The pack targets `@on-the-ground/io-nodejs` 1.0.0-rc.1 with bundled
+`@iolanguage/io` 2026.12.7. The image uses exact versions. Re-run the checks
+when changing the bridge, WASM or source revision. `VERSIONS` records the image's
+defaults.
 
 ## Updating
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // io-pack-check: run every claim in checks/cases.mjs against the installed
-// io-nodejs bridge and io_browser.wasm, and report which claims still hold.
+// io-nodejs bridge and its WASM runtime, and report which claims still hold.
 //
 // Usage:
 //   io-pack-check                 # all cases
@@ -8,7 +8,7 @@
 //   io-pack-check --json          # machine-readable output
 //
 // Environment:
-//   IO_WASM          path to io_browser.wasm   (default /opt/io/browser/io_browser.wasm)
+//   IO_WASM          optional path to a compatible WASM (default: bundled)
 //   IO_NODEJS_HOME   dir holding node_modules/@on-the-ground/io-nodejs
 //                    (default /opt/io-nodejs; falls back to normal resolution)
 //
@@ -20,13 +20,15 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { cases } from "./cases.mjs";
 
-const WASM = process.env.IO_WASM ?? "/opt/io/browser/io_browser.wasm";
+const WASM = process.env.IO_WASM;
 const HOME = process.env.IO_NODEJS_HOME ?? "/opt/io-nodejs";
 const TIMEOUT_MS = Number(process.env.IO_PACK_CHECK_TIMEOUT_MS ?? 8000);
 
 const args = process.argv.slice(2);
 const asJson = args.includes("--json");
 const prefix = args.find((a) => !a.startsWith("--"));
+const writeReport = process.stdout.write.bind(process.stdout);
+if (asJson) process.stdout.write = process.stderr.write.bind(process.stderr);
 
 async function importBridge() {
 	const local = join(HOME, "node_modules/@on-the-ground/io-nodejs/bridge.mjs");
@@ -45,7 +47,7 @@ function withTimeout(promise, ms) {
 async function runCase(bridge, c) {
 	try {
 		await bridge.loadIo(WASM, "loadOptions" in c ? c.loadOptions : { workers: 1 });
-		const observed = await withTimeout(c.run(bridge), c.timeoutMs ?? TIMEOUT_MS);
+		const observed = await withTimeout(c.run(bridge, WASM), c.timeoutMs ?? TIMEOUT_MS);
 		const verdict = c.expect(observed);
 		return { ok: verdict === true, observed, note: verdict === true ? "" : String(verdict) };
 	} catch (e) {
@@ -60,7 +62,7 @@ async function runCase(bridge, c) {
 }
 
 async function main() {
-	if (!existsSync(WASM)) {
+	if (WASM && !existsSync(WASM)) {
 		console.error(`io_browser.wasm not found at ${WASM} (set IO_WASM)`);
 		process.exit(2);
 	}
@@ -82,9 +84,9 @@ async function main() {
 		}
 	}
 	const failed = results.filter((r) => !r.ok).length;
-	if (asJson) console.log(JSON.stringify({ wasm: WASM, results }, null, 2));
+	if (asJson) writeReport(JSON.stringify({ wasm: WASM ?? "bundled @iolanguage/io", results }, null, 2) + "\n");
 	else console.log(`\n${results.length - failed}/${results.length} claims hold on this runtime.`);
-	process.exit(failed ? 1 : 0);
+	process.exitCode = failed ? 1 : 0;
 }
 
 main().catch((e) => {

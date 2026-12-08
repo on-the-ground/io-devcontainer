@@ -76,9 +76,9 @@ evaluation loop, however deep the Io call graph goes. Because of that:
 - an `@` future can *become* its value (`_become`) instead of staying a container
   to unwrap. JS Promises are monads that track the effect explicitly; Io futures
   are transparent stand-ins;
-- under WASM, a JS `await` can return control to JS (status 2) and resume later,
-  because the frames survive on the heap. This is what makes the JS bridge possible
-  at all.
+- under WASM, JS `await` parks the coroutine while runnable work continues. The
+  host schedules a tick when the Promise settles and the coroutine resumes with
+  its preserved frames. [C-JS-AWAIT] [C-BACKGROUND-RUNS-DURING-AWAIT]
 
 The cost is stack locality (cache misses, GC pressure). For I/O-bound services that
 cost is small next to network latency. With io-nodejs you scale CPU by adding
@@ -86,10 +86,10 @@ workers (separate VMs).
 
 ## Cooperative scheduling, object-owned lifecycles
 
-Coroutines switch only when they yield or wait. There is no preemption, which is
-why explicit yields give queued `@@` work a chance to run and long loops must
-cooperate. Cancellation is also cooperative, and it follows *object ownership*,
-not the call stack: a task stops when the scope object it belongs to says so
+Io coroutines give queued work a turn when they yield or wait. The bridge can
+also slice a long evaluation to give the Node worker's event loop a turn.
+[C-ATAT-YIELD] [C-ATAT-RUNS-DURING-AWAIT] [B-TIME-SLICE]
+For cooperative domain cancellation, a task stops when the scope object it belongs to says so
 (compare Go's `context`, which follows
 the call chain, and Erlang supervisors, which follow ownership). The same
 isolation that makes coroutines safe stops effect handlers (`withHandler`) and
