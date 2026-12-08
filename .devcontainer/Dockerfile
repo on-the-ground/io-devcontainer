@@ -97,12 +97,12 @@ RUN printf '#!/bin/bash\nwasmtime /opt/io/build/bin/io_static "$@"\n' > /usr/loc
 # -----------------------------
 ENV IO_LANGUAGE_PACK=/opt/io-language-pack
 COPY io-language-pack ${IO_LANGUAGE_PACK}
-RUN sh ${IO_LANGUAGE_PACK}/bin/install.sh
+RUN chmod -R a+rX ${IO_LANGUAGE_PACK} \
+ && sh ${IO_LANGUAGE_PACK}/bin/install.sh
 
 RUN chown -R node:node ${IO_HOME} ${IO_NODEJS_HOME}
 
-COPY .devcontainer/entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
+COPY --chmod=755 .devcontainer/entrypoint.sh /entrypoint.sh
 
 EXPOSE 8000
 
