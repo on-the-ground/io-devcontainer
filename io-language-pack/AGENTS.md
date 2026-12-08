@@ -8,7 +8,7 @@ The rules below were checked on a real runtime. Each runtime-dependent rule
 carries a check id such as `[C-NO-AWAIT-ON-FUTURE]`. `io-pack-check <ID>` runs that
 check again on the runtime installed here.
 
-- Verified on: `@on-the-ground/io-nodejs` 1.1.0 with `@iolanguage/io` 2026.12.7, Node 24.
+- Verified on: `@on-the-ground/io-nodejs` 1.2.0 with `@iolanguage/io` 2026.12.7, Node 24.
 - Installed here: `cat /opt/io-language-pack/VERSIONS`. If the versions differ,
   run `io-pack-check` (about 1 minute) before you rely on a tagged rule.
   **When a check fails, trust what you observe, not this text,** and tell the
@@ -23,19 +23,26 @@ you have just shown, by running code, that this runtime behaves differently.
 
 1. Keep the content of Io **string literals** ASCII. Non-ASCII literal text can
    be corrupted even when eval succeeds. UTF-8 comments are supported.
-   Pass non-ASCII text as data. `ioCall` args round-trip UTF-8 while `size` counts
-   bytes. [L-SOURCE-UTF8-COMMENT] [L-SOURCE-ASCII-STRING] [L-TEXT-AS-DATA]
-2. Keep each Io file, and each `ioEval` string, under 64 KB. Split larger files
+   Pass non-ASCII text as data. `call` args, results and errors carry UTF-8 intact
+   while `size` counts bytes. [L-SOURCE-UTF8-COMMENT] [L-SOURCE-ASCII-STRING]
+   [L-TEXT-AS-DATA] [B-UTF8-TEXT]
+2. Keep each Io file, and each `eval` string, under 64 KB. Split larger files
    and list them all in `ioFiles`. [B-EVAL-INPUT-LIMIT]
 
 ### Results crossing back to JS
 
-3. **`ioCall` returns the method's last value as text.** Return structured
+3. **`call` returns the method's last value as text.** Return structured
    data with `asJson` and parse it in JS. `println` is independent of the return
    value. [B-CALL-RETURNS-STRING] [B-CALL-RETURN-JSON] [B-CALL-PRINTLN-INDEPENDENT]
 4. Log with `JS console log("...")` or `println`. Eval retains printed output
-   from before an `await`. [B-LOG-VIA-CONSOLE] [C-PRINTLN-BEFORE-AWAIT]
-5. An uncaught exception rejects `ioCall`, including after an `await`.
+   from before an `await`. What Io prints outside `eval`, including the output of
+   a call that raised an Io exception, goes to the pool's `onOutput` listeners
+   (or `process.stdout` when there are none); the rejection holds only the
+   exception. Exception on 1.2.0: a `concurrency: 1` call rejected with
+   `ERR_IO_RESULT_TOO_LARGE` drops its output. Output from different workers is
+   not ordered. [B-LOG-VIA-CONSOLE] [C-PRINTLN-BEFORE-AWAIT] [B-ON-OUTPUT]
+   [B-FAILED-CALL-OUTPUT] [B-RESULT-TOO-LARGE-OUTPUT]
+5. An uncaught exception rejects `call`, including after an `await`.
    Use `guarded(block(...))` in the orders example when the adapter expects
    a structured Result JSON. `try` can also catch a rejected await inside a
    lazy argument. [B-CALL-THROWS] [C-ERROR-AFTER-AWAIT]
@@ -50,11 +57,11 @@ you have just shown, by running code, that this runtime behaves differently.
 7. Nested plain objects in args arrive as `JSObject` references (read them with
    `get("key")`). Nested arrays arrive as Io `List`s. Prefer flat args or arrays of
    primitives. [B-CALL-NESTED-OBJECT] [B-CALL-NESTED-ARRAY] [B-CALL-ARG-TYPES]
-8. **Load definitions with `loadIo({ ioFiles: [absolute paths] })`.** Do not
-   define them with `ioEval`, which runs on one worker only. Relative paths resolve
+8. **Load definitions with `IoPool.load({ ioFiles: [absolute paths] })`.** Do not
+   define them with `eval`, which runs on one worker only. Relative paths resolve
    against `process.cwd()`. [B-EVAL-DEFINES-ONE-WORKER] [B-IOFILES-CWD]
 9. **Every worker is a separate Io VM, and Lobby state lives as long as the worker.**
-   `loadIo` starts 2 workers by default. There is no request scope, so keep request
+   `IoPool.load` starts 2 workers by default. There is no request scope, so keep request
    data in `args` and in method locals. Keep shared, durable state outside Io.
    [B-WORKERS-ISOLATED] [B-STATE-PERSISTS] [B-DEFAULT-WORKERS]
 10. **Io runs inside a worker thread, so it cannot see objects created on the main
@@ -108,12 +115,15 @@ you have just shown, by running code, that this runtime behaves differently.
 
 ### Operations
 
-23. Await `loadIo` before submitting jobs. `timeoutMs` can interrupt a foreground
-    eval while detached work can continue on that VM. `closeIo()` rejects pending
-    work. [B-FOREGROUND-TIMEOUT] [B-CLOSE-REJECTS-JOBS]
+23. Create pools with `const io = await IoPool.load(...)` before submitting jobs,
+    and pass `io` to the code that uses it. Pools are independent. `loadIo`,
+    `ioCall`, `ioEval` and `closeIo` are deprecated: do not use them in new code.
+    `timeoutMs` can interrupt a foreground eval while detached work can continue
+    on that VM. `io.dispose()` rejects pending work. [B-POOLS-ISOLATED]
+    [B-DEPRECATED-WRAPPERS] [B-FOREGROUND-TIMEOUT] [B-CLOSE-REJECTS-JOBS]
 24. With `concurrency` above 1, a deadline does not stop the call: give host
     Promises their own timeouts. A stuck call can get its worker replaced, which
-    rejects the other calls on it and drops Lobby state. Keep `ioCall` values
+    rejects the other calls on it and drops Lobby state. Keep `call` values
     under 64 KB. [B-CONCURRENT-TIMEOUT-KEEPS-WORKER]
     [B-CONCURRENT-TIMEOUT-UNBLOCKS-QUEUE] [B-BRIDGE-VALUE-LIMIT]
 

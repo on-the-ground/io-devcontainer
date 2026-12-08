@@ -8,7 +8,7 @@ Fx := Object clone do(
     )
 )
 
-// Entry point: ioCall("convertAll", { amount, currencies: ["EUR", "KRW"] })
+// Entry point: io.call("convertAll", { amount, currencies: ["EUR", "KRW"] })
 Lobby convertAll := method(args,
     guarded(block(
         amount := args at("amount")

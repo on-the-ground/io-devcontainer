@@ -19,7 +19,7 @@ Io is a small, prototype-based language inspired by Smalltalk, Self, and Lisp. E
 | [WASI SDK](https://github.com/WebAssembly/wasi-sdk) v33 | Used to compile Io to WASM |
 | VS Code extensions | C/C++ tools, WebAssembly language support |
 | Node.js / npm | |
-| [`@on-the-ground/io-nodejs`](https://www.npmjs.com/package/@on-the-ground/io-nodejs) | `1.1.0` in `/opt/io-nodejs`, using the WASM bundled with `@iolanguage/io` |
+| [`@on-the-ground/io-nodejs`](https://www.npmjs.com/package/@on-the-ground/io-nodejs) | `1.2.0` in `/opt/io-nodejs`, using the WASM bundled with `@iolanguage/io` |
 | Io language pack | `/opt/io-language-pack`: rules, checks and examples for coding agents ([io-language-pack/](io-language-pack/README.md)) |
 
 ## Getting started
@@ -93,7 +93,7 @@ bundle for dependency downloads and leaves it out of the resulting image.
 | Build arg | Default | Meaning |
 |---|---|---|
 | `IO_REF` | `d04d311…` | Io source revision for the CLI and browser REPL. This is the source of the bundled Node runtime, `@iolanguage/io` 2026.12.7. |
-| `IO_NODEJS_VERSION` | `1.1.0` | Exact npm version installed in the image. |
+| `IO_NODEJS_VERSION` | `1.2.0` | Exact npm version installed in the image. |
 | `WASI_SDK_VERSION` | `33` | |
 
 The Node bridge loads its bundled WASM by default. To test a custom build with

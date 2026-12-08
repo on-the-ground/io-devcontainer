@@ -4,18 +4,22 @@
 //
 // case shape:
 //   id, claim        - id used in the docs, one-line statement of the claim
-//   loadOptions      - options for loadIo (default { workers: 1 })
-//   run(bridge, wasmPath) - returns the observed value
+//   loadOptions      - options for IoPool.load (default { workers: 1 }); the
+//                      runner adds `wasm`
+//   run(pool, env)   - returns the observed value. `pool` is the case's IoPool;
+//                      env is { bridge, wasm, load(options) }: the package module,
+//                      the WASM override, and IoPool.load with that WASM. Pools
+//                      that a case loads itself are disposed after it.
 //   expect(observed) - true if the claim holds, otherwise a short reason
-//   expectError(err) - optional: the claim is that loadIo/run throws
+//   expectError(err) - optional: the claim is that IoPool.load/run throws
 
 const ev = async (b, code) => {
-	const r = await b.ioEval(code);
+	const r = await b.eval(code);
 	return { status: r.status, output: r.output };
 };
 const is = (want) => (o) => (o.status === 0 && o.output === want) || `want status 0 and ${JSON.stringify(want)}`;
 const notOk = (o) => o.status !== 0 || "want a non-zero status";
-const define = (b, code) => b.ioEval(code).then((r) => {
+const define = (b, code) => b.eval(code).then((r) => {
 	if (r.status !== 0) throw new Error(`setup failed: ${r.output}`);
 });
 const elapsed = async (fn) => {
@@ -51,7 +55,7 @@ export const cases = [
 		claim: "Non-ASCII text passed in as data round-trips; `size` counts UTF-8 bytes",
 		run: async (b) => {
 			await define(b, `Lobby f := method(a, list(a at("s") .. "!", a at("s") size) asJson)`);
-			return b.ioCall("f", { s: "한글" });
+			return b.call("f", { s: "한글" });
 		},
 		expect: (o) => o === '["한글!",6]' || 'want ["한글!",6]',
 	},
@@ -424,28 +428,28 @@ export const cases = [
 	},
 	{
 		id: "B-PUBLIC-API",
-		claim: "The package exports loadIo, ioCall, ioEval, closeIo and no `io`/lobby proxy",
-		run: async (b) => Object.keys(b).sort().join(","),
-		expect: (o) => o === "closeIo,ioCall,ioEval,loadIo" || "different export list",
+		claim: "The package exports IoPool, the deprecated loadIo, ioCall, ioEval, closeIo, and no `io`/lobby proxy",
+		run: async (b, { bridge }) => Object.keys(bridge).sort().join(","),
+		expect: (o) => o === "IoPool,closeIo,ioCall,ioEval,loadIo" || "different export list",
 	},
 	{
 		id: "B-EVAL-STATUS",
-		claim: "ioEval reports an uncaught Io exception as status 1",
+		claim: "eval reports an uncaught Io exception as status 1",
 		run: (b) => ev(b, `Exception raise("kaput")`),
 		expect: (o) => (o.status === 1 && o.output.includes("kaput")) || "want status 1 mentioning kaput",
 	},
 	{
 		id: "B-EVAL-INPUT-LIMIT",
-		claim: "One ioEval (and one ioFiles file) must be under 64 KB of source",
+		claim: "One eval (and one ioFiles file) must be under 64 KB of source",
 		run: (b) => ev(b, "x := 1\n".repeat(10000)),
 		expect: (o) => o.status === -1 || "want status -1",
 	},
 	{
 		id: "B-CALL-ARGS-AT",
-		claim: "ioCall passes one Map; read fields with `args at(\"key\")`",
+		claim: "call passes one Map; read fields with `args at(\"key\")`",
 		run: async (b) => {
 			await define(b, `Lobby f := method(args, args at("userId") + 1)`);
-			return b.ioCall("f", { userId: 41 });
+			return b.call("f", { userId: 41 });
 		},
 		expect: (o) => o === "42" || "want \"42\"",
 	},
@@ -454,7 +458,7 @@ export const cases = [
 		claim: "`args get(\"key\")` (shown in some package docs) does not work on the args Map",
 		run: async (b) => {
 			await define(b, `Lobby f := method(args, args get("userId"))`);
-			return b.ioCall("f", { userId: 41 });
+			return b.call("f", { userId: 41 });
 		},
 		expect: (o) => `it returned ${JSON.stringify(o)}`,
 		expectError: () => true,
@@ -464,35 +468,35 @@ export const cases = [
 		claim: "Top-level args: numbers, booleans and strings arrive as Io values, null and missing keys as nil",
 		run: async (b) => {
 			await define(b, `Lobby f := method(a, list(a at("n") type, a at("ok"), a at("v") isNil, a at("missing") isNil, a at("s") type) asJson)`);
-			return b.ioCall("f", { n: 1, ok: true, v: null, s: "x" });
+			return b.call("f", { n: 1, ok: true, v: null, s: "x" });
 		},
 		expect: (o) => o === '["Number",true,true,true,"Sequence"]' || 'want ["Number",true,true,true,"Sequence"]',
 	},
 	{
 		id: "B-CALL-NESTED-ARRAY",
-		claim: "Nested arrays in ioCall args arrive as Io Lists",
+		claim: "Nested arrays in call args arrive as Io Lists",
 		run: async (b) => {
 			await define(b, `Lobby f := method(args, args at("items") type .. ":" .. args at("items") size)`);
-			return b.ioCall("f", { items: [1, 2, 3] });
+			return b.call("f", { items: [1, 2, 3] });
 		},
 		expect: (o) => o === "List:3" || "want List:3",
 	},
 	{
 		id: "B-CALL-NESTED-OBJECT",
-		claim: "Nested plain objects in ioCall args arrive as JSObject references: read them with `get`",
+		claim: "Nested plain objects in call args arrive as JSObject references: read them with `get`",
 		run: async (b) => {
 			await define(b, `Lobby f := method(args, item := args at("item"); item type .. ":" .. item get("qty"))`);
-			return b.ioCall("f", { item: { qty: 2 } });
+			return b.call("f", { item: { qty: 2 } });
 		},
 		expect: (o) => o === "JSObject:2" || "want JSObject:2",
 	},
 	{
 		id: "B-CALL-RETURNS-STRING",
-		claim: "ioCall resolves to a string; nil and the empty string become \"\", and line breaks are preserved",
+		claim: "call resolves to a string; nil and the empty string become \"\", and line breaks are preserved",
 		run: async (b) => {
 			await define(b, `Lobby number := method(args, 40 + 2); Lobby nothing := method(args, nil);
 				Lobby empty := method(args, ""); Lobby lines := method(args, "one\\ntwo\\n")`);
-			return Promise.all(["number", "nothing", "empty", "lines"].map(name => b.ioCall(name)));
+			return Promise.all(["number", "nothing", "empty", "lines"].map(name => b.call(name)));
 		},
 		expect: (o) => JSON.stringify(o) === JSON.stringify(["42", "", "", "one\ntwo\n"]) || "want text, empty string twice, and both line breaks",
 	},
@@ -501,16 +505,16 @@ export const cases = [
 		claim: "Returning a Map prints an object dump; return `asJson` and JSON.parse in JS",
 		run: async (b) => {
 			await define(b, `Lobby f := method(args, Map clone atPut("ok", true)); Lobby g := method(args, Map clone atPut("ok", true) asJson)`);
-			return [await b.ioCall("f", {}), await b.ioCall("g", {})];
+			return [await b.call("f", {}), await b.call("g", {})];
 		},
 		expect: (o) => (o[0].includes("Map_0x") && o[1] === '{"ok":true}') || "want a Map dump, then {\"ok\":true}",
 	},
 	{
 		id: "B-CALL-PRINTLN-INDEPENDENT",
-		claim: "ioCall returns the method value independently of println output",
+		claim: "call returns the method value independently of println output",
 		run: async (b) => {
 			await define(b, `Lobby f := method(args, "log line" println; "value")`);
-			return b.ioCall("f", {});
+			return b.call("f", {});
 		},
 		expect: (o) => o === "value" || "want the returned value",
 	},
@@ -519,46 +523,46 @@ export const cases = [
 		claim: "`JS console log(...)` writes to the Node process and does not touch the result",
 		run: async (b) => {
 			await define(b, `Lobby f := method(args, JS console log("[io] handled"); "value")`);
-			return b.ioCall("f", {});
+			return b.call("f", {});
 		},
 		expect: (o) => o === "value" || "want \"value\"",
 	},
 	{
 		id: "B-CALL-ASYNC",
-		claim: "ioCall waits for awaits inside the Io method",
+		claim: "call waits for awaits inside the Io method",
 		run: async (b) => {
 			await define(b, `Lobby f := method(args, ${delayed(10)} call(args at("n") * 2) await)`);
-			return b.ioCall("f", { n: 21 });
+			return b.call("f", { n: 21 });
 		},
 		expect: (o) => o === "42" || "want \"42\"",
 	},
 	{
 		id: "B-CALL-THROWS",
-		claim: "ioCall rejects when the Io method raises after an await",
+		claim: "call rejects when the Io method raises after an await",
 		run: async (b) => {
 			await define(b, `Lobby f := method(args, JS get("Promise") resolve(0) await; Exception raise("invalid order"))`);
-			return b.ioCall("f", {});
+			return b.call("f", {});
 		},
 		expect: (o) => `resolved with ${JSON.stringify(o)}`,
 		expectError: (e) => e.message.includes("invalid order") || "error does not mention the Io message",
 	},
 	{
 		id: "B-CALL-LOBBY-METHOD",
-		claim: "ioCall accepts local Lobby methods and rejects unknown names, inherited slots and data slots",
+		claim: "call accepts local Lobby methods and rejects unknown names, inherited slots and data slots",
 		run: async (b) => {
 			await define(b, `Lobby f := method(a, "f"); Lobby dataSlot := 7`);
-			const calls = await Promise.allSettled(["f", "missingMethod", "type", "dataSlot", "f()"].map(name => b.ioCall(name)));
+			const calls = await Promise.allSettled(["f", "missingMethod", "type", "dataSlot", "f()"].map(name => b.call(name)));
 			return calls.map(c => c.status).join(",");
 		},
 		expect: (o) => o === "fulfilled,rejected,rejected,rejected,rejected" || "want only the local method to resolve",
 	},
 	{
 		id: "B-STATE-PERSISTS",
-		claim: "Lobby state survives between ioCalls on the same worker (no request scope)",
+		claim: "Lobby state survives between calls on the same worker (no request scope)",
 		run: async (b) => {
 			await define(b, `Lobby hits := 0; Lobby f := method(a, hits = hits + 1)`);
-			await b.ioCall("f");
-			return b.ioCall("f");
+			await b.call("f");
+			return b.call("f");
 		},
 		expect: (o) => o === "2" || "want \"2\"",
 	},
@@ -567,7 +571,7 @@ export const cases = [
 		claim: "With the default concurrency of 1, calls on one worker queue behind each other",
 		run: async (b) => {
 			await define(b, `Lobby f := method(a, ${delayed(100)} call(a at("n")) await)`);
-			return elapsed(() => Promise.all([1, 2, 3].map((n) => b.ioCall("f", { n }))));
+			return elapsed(() => Promise.all([1, 2, 3].map((n) => b.call("f", { n }))));
 		},
 		expect: (o) => (o.value.join(",") === "1,2,3" && o.ms >= 280) || "want 1,2,3 after >= 280 ms",
 	},
@@ -577,7 +581,7 @@ export const cases = [
 		loadOptions: { workers: 1, concurrency: 2 },
 		run: async (b) => {
 			await define(b, `Lobby f := method(a, ${delayed(130)} call(a at("n")) await)`);
-			return elapsed(() => Promise.all([1, 2].map(n => b.ioCall("f", { n }))));
+			return elapsed(() => Promise.all([1, 2].map(n => b.call("f", { n }))));
 		},
 		expect: (o) => (o.value.join(",") === "1,2" && o.ms < 225) || "want both results with overlapping waits",
 	},
@@ -587,8 +591,8 @@ export const cases = [
 		loadOptions: { workers: 2, concurrency: 2 },
 		run: async (b) => {
 			const key = { key: "counter" };
-			await b.ioEval(`Lobby count := 0; Lobby increment := method(a, before := Lobby count; ${delayed(20)} call(0) await; Lobby count = before + 1)`, key);
-			return Promise.all([b.ioCall("increment", {}, key), b.ioCall("increment", {}, key)]);
+			await b.eval(`Lobby count := 0; Lobby increment := method(a, before := Lobby count; ${delayed(20)} call(0) await; Lobby count = before + 1)`, key);
+			return Promise.all([b.call("increment", {}, key), b.call("increment", {}, key)]);
 		},
 		expect: (o) => o.join(",") === "1,2" || "want ordered updates to the same counter",
 	},
@@ -605,8 +609,8 @@ export const cases = [
 		loadOptions: { workers: 1, timeoutMs: 300, timeSlice: 20 },
 		run: async (b) => {
 			await define(b, `Lobby marker := 1; Lobby stuck := method(a, loop(nil))`);
-			const code = await b.ioCall("stuck").then(() => "resolved", e => e.code);
-			return { code, kept: (await b.ioEval(`Lobby hasLocalSlot("marker")`)).output };
+			const code = await b.call("stuck").then(() => "resolved", e => e.code);
+			return { code, kept: (await b.eval(`Lobby hasLocalSlot("marker")`)).output };
 		},
 		expect: (o) => (o.code === "ERR_IO_TIMEOUT" && o.kept === "true") || "want a timeout on the same VM",
 	},
@@ -616,8 +620,8 @@ export const cases = [
 		loadOptions: { workers: 1, timeoutMs: 300, timeSlice: 20 },
 		run: async (b) => {
 			await define(b, `Lobby marker := 1; Lobby stuck := method(a, list(2, 1) sortBy(block(x, y, loop(nil); x < y)))`);
-			const code = await b.ioCall("stuck").then(() => "resolved", e => e.code);
-			return { code, kept: (await b.ioEval(`Lobby hasLocalSlot("marker")`)).output };
+			const code = await b.call("stuck").then(() => "resolved", e => e.code);
+			return { code, kept: (await b.eval(`Lobby hasLocalSlot("marker")`)).output };
 		},
 		expect: (o) => (o.code === "ERR_IO_TIMEOUT" && o.kept === "false") || "want a timeout and a fresh VM",
 	},
@@ -628,23 +632,23 @@ export const cases = [
 		run: async (b) => {
 			await define(b, `Lobby marker := "kept"; Lobby parked := method(a, jsfunction("return new Promise(() => {})") call await)
 				Lobby recall := method(a, if(Lobby hasLocalSlot("marker"), Lobby marker, "missing"))`);
-			const code = await b.ioCall("parked").then(() => "resolved", e => e.code);
+			const code = await b.call("parked").then(() => "resolved", e => e.code);
 			await new Promise(r => setTimeout(r, 400));
-			// An unkeyed ioCall uses the free slot; an ioEval would wait for the parked call.
-			return { code, recall: await b.ioCall("recall") };
+			// An unkeyed call uses the free slot; an eval would wait for the parked call.
+			return { code, recall: await b.call("recall") };
 		},
 		expect: (o) => (o.code === "ERR_IO_TIMEOUT" && o.recall === "kept") || `want a timeout on the same VM, got ${JSON.stringify(o)}`,
 	},
 	{
 		id: "B-CONCURRENT-TIMEOUT-UNBLOCKS-QUEUE",
-		claim: "A timed-out concurrent call that keeps a same-key call or an ioEval waiting for another timeoutMs gets its worker replaced; the queued jobs then run on a fresh VM",
+		claim: "A timed-out concurrent call that keeps a same-key call or an eval waiting for another timeoutMs gets its worker replaced; the queued jobs then run on a fresh VM",
 		loadOptions: { workers: 1, concurrency: 2, timeoutMs: 300 },
 		run: async (b) => {
 			await define(b, `Lobby marker := 1; Lobby parked := method(a, jsfunction("return new Promise(() => {})") call await); Lobby recall := method(a, "kept")`);
-			const code = await b.ioCall("parked", {}, { key: "A" }).then(() => "resolved", e => e.code);
+			const code = await b.call("parked", {}, { key: "A" }).then(() => "resolved", e => e.code);
 			const [sameKey, evaluation] = await Promise.all([
-				b.ioCall("recall", {}, { key: "A" }).catch(e => e.message),
-				b.ioEval(`Lobby hasLocalSlot("marker")`),
+				b.call("recall", {}, { key: "A" }).catch(e => e.message),
+				b.eval(`Lobby hasLocalSlot("marker")`),
 			]);
 			return { code, sameKey, evaluation: evaluation.output };
 		},
@@ -656,12 +660,12 @@ export const cases = [
 		loadOptions: { workers: 1, concurrency: 2, timeoutMs: 600, timeSlice: 20 },
 		run: async (b) => {
 			await define(b, `Lobby stuck := method(a, list(2, 1) sortBy(block(x, y, loop(nil); x < y))); Lobby recall := method(a, "kept")`);
-			const stuck = b.ioCall("stuck").then(() => "resolved", e => e.code);
+			const stuck = b.call("stuck").then(() => "resolved", e => e.code);
 			await new Promise(r => setTimeout(r, 300));
 			// Dispatched to the blocked worker; replaced before its own deadline.
-			const other = await b.ioCall("recall").then(() => "resolved", e => e.message);
-			// The replacement is a fresh VM, without the definitions made by ioEval.
-			return { stuck: await stuck, other, after: await b.ioCall("recall").catch(e => e.message) };
+			const other = await b.call("recall").then(() => "resolved", e => e.message);
+			// The replacement is a fresh VM, without the definitions made by eval.
+			return { stuck: await stuck, other, after: await b.call("recall").catch(e => e.message) };
 		},
 		expect: (o) => (o.stuck === "ERR_IO_TIMEOUT" && o.other.includes("did not respond") && o.after.includes("Unknown")) || `want a timeout, a replaced worker and a fresh VM, got ${JSON.stringify(o)}`,
 	},
@@ -676,9 +680,9 @@ export const cases = [
 			const file = join(mkdtempSync(join(tmpdir(), "io-pack-")), "finished");
 			const script = `setTimeout(() => require("fs").writeFileSync(${JSON.stringify(file)}, String(Date.now())), 1000)`;
 			await define(b, `Lobby blockHost := method(a, jsfunction("process.getBuiltinModule('node:child_process').spawnSync(process.execPath, ['-e', arguments[0]]); return 1") call(a at("script"))); Lobby echo := method(a, a at("v"))`);
-			const code = await b.ioCall("blockHost", { script }, { key: "A" }).then(() => "resolved", e => e.code);
+			const code = await b.call("blockHost", { script }, { key: "A" }).then(() => "resolved", e => e.code);
 			// The replacement is a fresh VM without echo, so the call fails; what matters is when it is answered.
-			const answer = await b.ioCall("echo", { v: "next" }, { key: "A" }).catch(e => e.message);
+			const answer = await b.call("echo", { v: "next" }, { key: "A" }).catch(e => e.message);
 			const answeredAt = Date.now();
 			return { code, answer, afterHostCall: Number(readFileSync(file, "utf8")) <= answeredAt };
 		},
@@ -686,15 +690,15 @@ export const cases = [
 	},
 	{
 		id: "B-BRIDGE-VALUE-LIMIT",
-		claim: "ioCall args or results over the 65536-byte JS bridge buffer reject with RangeError and ERR_IO_ARGS_TOO_LARGE or ERR_IO_RESULT_TOO_LARGE",
+		claim: "call args or results over the 65536-byte JS bridge buffer reject with RangeError and ERR_IO_ARGS_TOO_LARGE or ERR_IO_RESULT_TOO_LARGE",
 		loadOptions: { workers: 1, concurrency: 2 },
 		run: async (b) => {
 			await define(b, `Lobby echo := method(a, a at("v")); Lobby big := method(a, "x" repeated(70000))`);
 			const err = (e) => `${e.name}:${e.code}`;
 			return {
-				ok: (await b.ioCall("echo", { v: "x".repeat(60000) })).length,
-				args: await b.ioCall("echo", { v: "x".repeat(65536) }).then(() => "resolved", err),
-				result: await b.ioCall("big").then(() => "resolved", err),
+				ok: (await b.call("echo", { v: "x".repeat(60000) })).length,
+				args: await b.call("echo", { v: "x".repeat(65536) }).then(() => "resolved", err),
+				result: await b.call("big").then(() => "resolved", err),
 			};
 		},
 		expect: (o) => (o.ok === 60000 && o.args === "RangeError:ERR_IO_ARGS_TOO_LARGE" && o.result === "RangeError:ERR_IO_RESULT_TOO_LARGE") || `got ${JSON.stringify(o)}`,
@@ -707,18 +711,18 @@ export const cases = [
 			await define(b, `Lobby done := false; Lobby f := method(a,
 				coroDoLater(jsfunction("return new Promise(resolve => { globalThis.releaseCheck = resolve })") call await; Lobby done = true)
 				jsfunction("return new Promise(() => {})") call await)`);
-			const code = await b.ioCall("f").then(() => "resolved", e => e.code);
-			const result = await b.ioEval(`JS releaseCheck(0); wait(0.03); Lobby done`);
+			const code = await b.call("f").then(() => "resolved", e => e.code);
+			const result = await b.eval(`JS releaseCheck(0); wait(0.03); Lobby done`);
 			return { code, result };
 		},
 		expect: (o) => (o.code === "ERR_IO_TIMEOUT" && o.result.status === 0 && o.result.output === "true") || "want a timeout followed by completion of the detached work",
 	},
 	{
 		id: "B-CLOSE-REJECTS-JOBS",
-		claim: "closeIo rejects both in-flight and queued public jobs",
+		claim: "dispose rejects both in-flight and queued public jobs",
 		run: async (b) => {
-			const settled = Promise.allSettled([b.ioEval(`jsfunction("return new Promise(() => {})") call await`), b.ioEval("7")]);
-			await b.closeIo();
+			const settled = Promise.allSettled([b.eval(`jsfunction("return new Promise(() => {})") call await`), b.eval("7")]);
+			await b.dispose();
 			return (await settled).map(r => r.status).join(",");
 		},
 		expect: (o) => o === "rejected,rejected" || "want both jobs to reject",
@@ -730,52 +734,175 @@ export const cases = [
 		loadOptions: { workers: 2 },
 		run: async (b) => {
 			const code = `Lobby n := if(Lobby hasSlot("n"), Lobby n + 1, 1); n`;
-			const rs = await Promise.all([1, 2, 3, 4].map(() => b.ioEval(code)));
+			const rs = await Promise.all([1, 2, 3, 4].map(() => b.eval(code)));
 			return rs.map((r) => r.output).sort().join(",");
 		},
 		expect: (o) => (o.startsWith("1,1,") && o !== "1,2,3,4") || "want two separate counters (1,1,...)",
 	},
 	{
 		id: "B-EVAL-DEFINES-ONE-WORKER",
-		claim: "With several workers, a definition made by ioEval exists on one worker only",
+		claim: "With several workers, a definition made by eval exists on one worker only",
 		loadOptions: { workers: 2 },
 		run: async (b) => {
 			await define(b, `Lobby f := method(a, "hi")`);
-			const rs = await Promise.allSettled([b.ioCall("f"), b.ioCall("f")]);
+			const rs = await Promise.allSettled([b.call("f"), b.call("f")]);
 			return rs.map((r) => r.status).sort().join(",");
 		},
 		expect: (o) => o === "fulfilled,rejected" || "want one fulfilled and one rejected",
 	},
 	{
 		id: "B-DEFAULT-WORKERS",
-		claim: "loadIo without options starts two workers",
+		claim: "IoPool.load without options starts two workers",
 		loadOptions: undefined,
 		run: async (b) => {
 			const code = `Lobby n := if(Lobby hasSlot("n"), Lobby n + 1, 1); n`;
-			const rs = await Promise.all([1, 2].map(() => b.ioEval(code)));
+			const rs = await Promise.all([1, 2].map(() => b.eval(code)));
 			return rs.map((r) => r.output).sort().join(",");
 		},
 		expect: (o) => o === "1,1" || "both evals hit the same VM",
 	},
 	{
 		id: "B-IOFILES-CWD",
-		claim: "Relative ioFiles paths resolve against process.cwd(); loadIo rejects if missing",
+		claim: "Relative ioFiles paths resolve against process.cwd(); IoPool.load rejects if missing",
 		loadOptions: { workers: 1, ioFiles: ["io-pack-check-no-such-file.io"] },
 		run: async () => "loaded",
-		expect: () => "loadIo resolved",
+		expect: () => "IoPool.load resolved",
 		expectError: (e) => e.message.includes("ENOENT") || "want ENOENT",
 	},
 	{
 		id: "B-LOAD-FAILURE-RETRY",
-		claim: "A failed loadIo releases its pool so loadIo can retry immediately",
-		run: async (b, wasmPath) => {
-			await b.closeIo();
-			const error = await b.loadIo(wasmPath, { workers: 2, ioFiles: ["io-pack-check-no-such-file.io"] })
+		claim: "A failed IoPool.load cleans up its workers, and loading again works at once",
+		run: async (b, { load }) => {
+			const error = await load({ workers: 2, ioFiles: ["io-pack-check-no-such-file.io"] })
 				.then(() => "loaded", e => e.message);
-			await b.loadIo(wasmPath, { workers: 2 });
-			return { error, result: await ev(b, "1 + 1") };
+			const pool = await load({ workers: 2 });
+			return { error, result: await ev(pool, "1 + 1") };
 		},
 		expect: (o) => (o.error.includes("ENOENT") && is("2")(o.result) === true) || "want failed file load followed by a successful eval",
+	},
+	{
+		id: "B-POOLS-ISOLATED",
+		claim: "IoPool instances are independent: separate VMs, and disposing one leaves the other working",
+		run: async (b, { load }) => {
+			const other = await load({ workers: 1 });
+			await define(b, `Lobby marker := "first"`);
+			const seen = await ev(other, `Lobby hasLocalSlot("marker")`);
+			await other.dispose();
+			const disposed = await other.eval("1").then(() => "resolved", e => e.message);
+			return { seen, disposed, still: await ev(b, "Lobby marker") };
+		},
+		expect: (o) => (is("false")(o.seen) === true && /closed/.test(o.disposed) && is("first")(o.still) === true)
+			|| `got ${JSON.stringify(o)}`,
+	},
+	{
+		id: "B-ON-OUTPUT",
+		claim: "onOutput receives what Io prints outside eval (calls, timers) instead of stdout, and its return value unsubscribes",
+		run: async (b) => {
+			await define(b, `Lobby say := method(args, args at("text") println; "said")`);
+			const heard = [];
+			const off = b.onOutput(text => heard.push(text));
+			const value = await b.call("say", { text: "from a call" });
+			const afterCall = heard.join("");
+			await b.eval(`coroDoLater(wait(0.02); "from a timer" println)`);
+			await new Promise(r => setTimeout(r, 200));
+			off();
+			await b.eval(`coroDoLater(wait(0.02); "unheard" println)`);
+			await new Promise(r => setTimeout(r, 200));
+			return { value, afterCall, heard: heard.join("") };
+		},
+		expect: (o) => (o.value === "said" && o.afterCall === "from a call\n" && o.heard === "from a call\nfrom a timer\n")
+			|| `got ${JSON.stringify(o)}`,
+	},
+	{
+		id: "B-FAILED-CALL-OUTPUT",
+		claim: "What a failed call printed goes to onOutput and its error holds only the exception, at any concurrency",
+		run: async (b, { load }) => {
+			const results = [];
+			for (const concurrency of [1, 2]) {
+				const pool = await load({ workers: 1, concurrency });
+				await define(pool, `Lobby fail := method(args, "before failure" println; Exception raise("failure detail"))`);
+				let heard = "";
+				pool.onOutput(text => { heard += text; });
+				const message = await pool.call("fail").then(() => "resolved", e => e.message);
+				results.push({ concurrency, heard, first: message.split("\n")[0] });
+			}
+			return results;
+		},
+		expect: (o) => o.every(r => r.heard === "before failure\n" && r.first === "Exception: failure detail")
+			|| `got ${JSON.stringify(o)}`,
+	},
+	{
+		id: "B-RESULT-TOO-LARGE-OUTPUT",
+		claim: "A call rejected with ERR_IO_RESULT_TOO_LARGE drops its printed output at concurrency 1; above 1 the output reaches onOutput",
+		run: async (b, { load }) => {
+			const results = [];
+			for (const concurrency of [1, 2]) {
+				const pool = await load({ workers: 1, concurrency });
+				await define(pool, `Lobby big := method(args, "before large result" println; "x" repeated(65536))`);
+				let heard = "";
+				pool.onOutput(text => { heard += text; });
+				const code = await pool.call("big").then(() => "resolved", e => e.code);
+				await new Promise(r => setTimeout(r, 100));
+				results.push({ concurrency, code, heard });
+			}
+			return results;
+		},
+		expect: ([one, two]) => (one.code === "ERR_IO_RESULT_TOO_LARGE" && one.heard === ""
+			&& two.code === "ERR_IO_RESULT_TOO_LARGE" && two.heard === "before large result\n")
+			|| `got ${JSON.stringify([one, two])}`,
+	},
+	{
+		id: "B-OUTPUT-LISTENER-ERROR",
+		claim: "An output listener that throws or rejects is reported as an IoOutputListenerWarning; other listeners and the call keep working",
+		run: async (b) => {
+			await define(b, `Lobby say := method(args, "text" println; "said")`);
+			const codes = [];
+			const onWarning = w => codes.push(w.code);
+			process.on("warning", onWarning);
+			try {
+				b.onOutput(() => { throw new Error("listener failed"); });
+				b.onOutput(async () => { throw new Error("async listener failed"); });
+				let heard = "";
+				b.onOutput(text => { heard += text; });
+				const value = await b.call("say");
+				await new Promise(r => setTimeout(r, 50));
+				return { value, heard, codes };
+			} finally {
+				process.off("warning", onWarning);
+			}
+		},
+		expect: (o) => (o.value === "said" && o.heard === "text\n" && o.codes.filter(c => c === "ERR_IO_OUTPUT_LISTENER").length === 2)
+			|| `got ${JSON.stringify(o)}`,
+	},
+	{
+		id: "B-UTF8-TEXT",
+		claim: "Non-ASCII call results and errors arrive intact at any concurrency",
+		run: async (b, { load }) => {
+			const results = [];
+			for (const concurrency of [1, 2]) {
+				const pool = await load({ workers: 1, concurrency });
+				await define(pool, `Lobby ret := method(args, "é한😀"); Lobby fail := method(args, Exception raise("é한😀"))`);
+				const message = await pool.call("fail").then(() => "resolved", e => e.message);
+				results.push([await pool.call("ret"), message.split("\n")[0]]);
+			}
+			return results;
+		},
+		expect: (o) => o.every(([r, e]) => r === "é한😀" && e === "Exception: é한😀") || `got ${JSON.stringify(o)}`,
+	},
+	{
+		id: "B-DEPRECATED-WRAPPERS",
+		claim: "The deprecated loadIo, ioCall, ioEval, closeIo still drive one default pool next to IoPool instances",
+		run: async (b, { bridge, wasm }) => {
+			await bridge.loadIo(wasm, { workers: 1 });
+			try {
+				await bridge.ioEval(`Lobby who := method(args, "default")`);
+				await define(b, `Lobby who := method(args, "instance")`);
+				return [await bridge.ioCall("who"), await b.call("who")];
+			} finally {
+				await bridge.closeIo();
+			}
+		},
+		expect: (o) => (o[0] === "default" && o[1] === "instance") || `got ${JSON.stringify(o)}`,
 	},
 	{
 		id: "B-JS-GLOBALS",

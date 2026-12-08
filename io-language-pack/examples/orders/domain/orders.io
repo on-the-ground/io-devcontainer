@@ -26,7 +26,7 @@ Orders := Object clone do(
     )
 )
 
-// Entry point: ioCall("placeOrder", { sku, qty, stock, unitPrice })
+// Entry point: io.call("placeOrder", { sku, qty, stock, unitPrice })
 Lobby placeOrder := method(args,
     guarded(block(
         Result ok(Orders place(args at("sku"), args at("qty"), args at("stock"), args at("unitPrice")))

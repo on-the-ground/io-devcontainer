@@ -155,7 +155,7 @@ m foreach(k, v, ...)
 
 **JSON out:** `asJson` works on Map, List, Sequence, Number, true/false/nil.
 [L-ASJSON] **JSON in:** there is no JSON parser in this build (no `Yajl`). Take input
-through `ioCall` args, which are already Io values, or use
+through `call` args, which are already Io values, or use
 `JS JSON parse(text)`, which returns a JSObject; arrays inside it come back as
 Lists.
 

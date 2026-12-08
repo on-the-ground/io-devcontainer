@@ -4,7 +4,7 @@
  * Responsibilities:
  *   - HTTP transport (Express)
  *   - Load Io VM and evaluate domain.io at startup
- *   - Delegate business logic to Io via ioCall
+ *   - Delegate business logic to Io via io.call
  *
  * Domain logic lives entirely in domain.io.
  */
@@ -12,7 +12,7 @@
 import express from "express";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { loadIo, ioCall, closeIo } from "@on-the-ground/io-nodejs";
+import { IoPool } from "@on-the-ground/io-nodejs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DOMAIN_PATH = join(__dirname, "domain.io");
@@ -20,7 +20,7 @@ const DOMAIN_PATH = join(__dirname, "domain.io");
 async function main() {
 	// --- Bootstrap Io VM ---
 	console.log("Loading the bundled Io VM.");
-	await loadIo({
+	const io = await IoPool.load({
 		ioFiles: [DOMAIN_PATH],
 	});
 	console.log("Io VM initialized.");
@@ -29,8 +29,9 @@ async function main() {
 	const app = express();
 
 	// GET /hello delegates to the Lobby hello method.
-	app.get("/hello", (req, res) => ioCall("hello")
+	app.get("/hello", (req, res, next) => io.call("hello")
 		.then((message) => res.json({ message }))
+		.catch(next)
 	);
 
 	const server = app.listen(3000, () => {
@@ -41,7 +42,7 @@ async function main() {
 	const shutdown = () => {
 		server.closeAllConnections();
 		server.close(async () => {
-			await closeIo();
+			await io.dispose();
 			process.exit(0);
 		});
 	};
