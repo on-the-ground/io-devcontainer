@@ -1,8 +1,15 @@
 // node test.mjs  -- exercises the example end to end (domain + HTTP adapter).
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { start, callIo, stopIo } from "./server.mjs";
 
-const server = await start(0);
+const cancelled = assert.rejects(start(0), /stopped during startup/);
+await stopIo();
+await cancelled;
+
+const starting = start(0);
+await assert.rejects(start(0), /already started/);
+const server = await starting;
 const { port } = server.address();
 const post = async (body) => {
 	const r = await fetch(`http://127.0.0.1:${port}/orders`, { method: "POST", body: JSON.stringify(body) });
@@ -39,10 +46,15 @@ try {
 	assert.equal(bad.ok, false);
 	assert.equal(bad.internal, true);
 	assert.match(bad.error, /unknown currency XXX/);
-
-	console.log("orders example: all checks passed");
 } finally {
-	server.closeAllConnections();
+	const closed = once(server, "close");
 	server.close();
-	await stopIo();
+	server.closeAllConnections();
+	await closed;
+	const stopping = stopIo();
+	const alsoStopping = stopIo();
+	await Promise.all([stopping, alsoStopping]);
+	assert.equal(alsoStopping, stopping, "overlapping stops should join the same shutdown");
 }
+
+console.log("orders example: all checks passed");
