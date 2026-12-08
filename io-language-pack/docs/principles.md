@@ -51,7 +51,7 @@ io-nodejs gives you a hexagonal split for free. Use it on purpose.
 
 | Layer | Lives in | Responsibility |
 |---|---|---|
-| Inbound adapter | JS (Express, Nest, CLI) | Parse and validate the request, call `ioCall`, map the result to HTTP |
+| Inbound adapter | JS (Express, Nest, CLI) | Parse and validate the request, call `io.call`, map the result to HTTP |
 | Domain | Io (`*.io` loaded with `ioFiles`) | Decisions, invariants, calculations. Returns JSON. |
 | Outbound adapters | JS | Databases, HTTP clients, queues, clocks |
 
@@ -59,11 +59,11 @@ io-nodejs gives you a hexagonal split for free. Use it on purpose.
 the decision needs, passes it to Io, and carries out the commands Io returns.
 
 ```text
-JS: load order + stock from DB  ->  ioCall("placeOrder", {...})  ->  Io decides
+JS: load order + stock from DB  ->  io.call("placeOrder", {...})  ->  Io decides
 JS: <- {"ok":true,"reserve":[...],"events":[...]}  ->  JS writes to DB, publishes events
 ```
 
-The read, the Io decision and the write must be **atomic per aggregate**. `ioCall`
+The read, the Io decision and the write must be **atomic per aggregate**. `call`
 awaits between the read and the write, and other requests run in that gap. Without
 a guard, two orders can both see the same stock and both succeed. Use a
 transaction, a conditional update (`... WHERE stock >= qty`), or a per-key lock in
@@ -121,7 +121,7 @@ Lobby placeOrder := method(args,
   `InvalidOrder raise("...")`. Catch them by proto. [L-CATCH-BY-PROTO]
 - At the entry method, turn known domain errors into a result value
   (`{"ok":false,"error":"..."}`) so the adapter can map them to 4xx. Let unknown
-  errors escape: `ioCall` rejects, and the adapter answers 500. [B-CALL-THROWS]
+  errors escape: `call` rejects, and the adapter answers 500. [B-CALL-THROWS]
 - Exceptions also reject after a JS await. The orders example uses
   `guarded(block(...))` to return structured Result JSON for both domain and
   internal errors. [C-ERROR-AFTER-AWAIT] [B-CALL-THROWS]

@@ -17,7 +17,7 @@ docs/
   principles.md      design: message-first, Io = domain / JS = platform, errors, state
   language.md        working language reference with the traps marked
   concurrency.md     coroutines, @ / @@, futures, JS await, cancellation
-  node-bridge.md     io-nodejs API, ioCall contract, workers, timeouts, adapters
+  node-bridge.md     io-nodejs API, call contract, output, workers, timeouts, adapters
   pitfalls.md        symptom -> cause -> fix
   rationale.md       why Io is designed this way (background, not rules)
   sources.md         provenance, corrections to earlier notes, runtime versions
@@ -53,7 +53,7 @@ io-pack-check --json       # for tools
 node examples/orders/test.mjs
 ```
 
-The pack targets `@on-the-ground/io-nodejs` 1.1.0 with bundled
+The pack targets `@on-the-ground/io-nodejs` 1.2.0 with bundled
 `@iolanguage/io` 2026.12.7. The image uses exact versions. Re-run the checks
 when changing the bridge, WASM or source revision. `VERSIONS` records the image's
 defaults.

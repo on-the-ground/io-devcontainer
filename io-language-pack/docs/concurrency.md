@@ -90,7 +90,7 @@ body := p await
   arguments evaluated with `call evalArgAt`. [C-TRY-CATCHES-REJECT]
   [C-TRY-LAZY-ARG-CATCHES-REJECT]
 - An uncaught exception after an await is an eval error. Printed output from
-  before the await stays available to `ioEval`. [C-ERROR-AFTER-AWAIT]
+  before the await stays available to `eval`. [C-ERROR-AFTER-AWAIT]
   [C-PRINTLN-BEFORE-AWAIT]
 - Sequential awaits in one coroutine take the sum of their waits. Start
   independent Promises first and consume their results later, or use
@@ -144,7 +144,7 @@ Recheck this table when the runtime version changes.
   `rows map(r, list(r price, r)) sortBy(block(a, b, a at(0) < b at(0)))`.
 - Do not catch this error and continue. After a caught `can't wait`, a later JS
   await in the same eval fails with `Scheduler: nothing left to resume so we
-  are exiting`. The next eval or `ioCall` is unaffected.
+  are exiting`. The next eval or `call` is unaffected.
   [C-CAUGHT-CANT-WAIT-BREAKS-EVAL]
 - At the JS boundary, what matters is whether JS runs the block while an
   Io-to-JS call is still on the stack, not whether JS uses its result. An
@@ -156,7 +156,7 @@ Recheck this table when the runtime version changes.
   JS runs later, from a timer, can wait. [B-NO-WAIT-IN-JS-SYNC-CALLBACK]
   [B-JS-ASYNC-CALLBACK-CAN-WAIT]
 - `timeSlice` cannot interrupt a loop inside a comparator. For a foreground
-  job (`concurrency: 1`, or `ioEval`), a deadline interrupts an endless loop in
+  job (`concurrency: 1`, or `eval`), a deadline interrupts an endless loop in
   a loop body and the worker keeps its state; inside `sortBy` the deadline
   replaces the worker, and its Lobby state is lost.
   [B-TIMEOUT-INTERRUPTS-SLICED-LOOP] [B-TIMEOUT-REPLACES-WORKER-IN-SORT]
@@ -184,5 +184,5 @@ the context, or a signal object, to the actor explicitly instead.
 
 ## Runtime versions
 
-This pack targets io-nodejs 1.1.0 and its bundled Io 2026.12.7. The
+This pack targets io-nodejs 1.2.0 and its bundled Io 2026.12.7. The
 historical scheduler and its limitations are recorded in `sources.md`.

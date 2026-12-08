@@ -1,6 +1,6 @@
 ---
 name: io-language
-description: Rules, checks and examples for writing Io (*.io) code and Node.js code that embeds Io through @on-the-ground/io-nodejs. Use when creating, reviewing or debugging Io source, Io actors/futures/await, or JS<->Io bridge code (ioCall, ioEval, loadIo).
+description: Rules, checks and examples for writing Io (*.io) code and Node.js code that embeds Io through @on-the-ground/io-nodejs. Use when creating, reviewing or debugging Io source, Io actors/futures/await, or JS<->Io bridge code (IoPool.load, call, eval, onOutput).
 ---
 
 # Io language pack

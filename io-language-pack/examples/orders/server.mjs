@@ -9,8 +9,9 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
-const { loadIo, ioCall, closeIo } = await importBridge();
-export { closeIo };
+const { IoPool } = await importBridge();
+// The pool start() loads. Passed explicitly in a larger app; module state keeps the example short.
+let io;
 
 export const IO_OPTIONS = {
 	workers: 2,
@@ -27,7 +28,7 @@ export async function callIo(name, args, ms = 5000) {
 		timer = setTimeout(() => reject(new Error(`Io call ${name} timed out`)), ms);
 	});
 	try {
-		const raw = await Promise.race([ioCall(name, args), timeout]);
+		const raw = await Promise.race([io.call(name, args), timeout]);
 		// Every entry point returns Result JSON. Treat other text as a contract error.
 		try {
 			return JSON.parse(raw);
@@ -39,7 +40,7 @@ export async function callIo(name, args, ms = 5000) {
 	}
 }
 
-// Read -> decide (Io) -> apply must be atomic per SKU: ioCall awaits between the
+// Read -> decide (Io) -> apply must be atomic per SKU: io.call awaits between the
 // read and the write, so two concurrent orders would otherwise decide on the same
 // stock and both succeed. With a real database, use a transaction or a
 // conditional update instead of this in-process lock.
@@ -69,7 +70,9 @@ export function placeOrder({ sku, qty }) {
 }
 
 export async function start(port = 3000) {
-	await loadIo(WASM, IO_OPTIONS);
+	io = await IoPool.load({ ...IO_OPTIONS, wasm: WASM });
+	// Io output (println in the domain) goes to the log with a prefix instead of bare stdout.
+	io.onOutput(text => console.log(`[io] ${text.trimEnd()}`));
 	const server = http.createServer(async (req, res) => {
 		try {
 			if (req.method !== "POST" || req.url !== "/orders") return send(res, 404, { error: "not found" });
@@ -88,13 +91,18 @@ export async function start(port = 3000) {
 	const shutdown = () => {
 		server.closeAllConnections();
 		server.close(async () => {
-			await closeIo();
+			await stopIo();
 			process.exit(0);
 		});
 	};
 	process.on("SIGTERM", shutdown);
 	process.on("SIGINT", shutdown);
 	return server;
+}
+
+/** Stop the Io workers. Pending calls reject. */
+export async function stopIo() {
+	await io?.dispose();
 }
 
 function send(res, status, body) {

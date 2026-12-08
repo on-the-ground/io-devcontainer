@@ -45,9 +45,16 @@ function withTimeout(promise, ms) {
 }
 
 async function runCase(bridge, c) {
+	// Pools the case loads itself (env.load) are disposed with the case's pool.
+	const pools = [];
+	const load = async (options) => {
+		const pool = await bridge.IoPool.load({ ...options, wasm: WASM });
+		pools.push(pool);
+		return pool;
+	};
 	try {
-		await bridge.loadIo(WASM, "loadOptions" in c ? c.loadOptions : { workers: 1 });
-		const observed = await withTimeout(c.run(bridge, WASM), c.timeoutMs ?? TIMEOUT_MS);
+		const pool = await load("loadOptions" in c ? c.loadOptions : { workers: 1 });
+		const observed = await withTimeout(c.run(pool, { bridge, wasm: WASM, load }), c.timeoutMs ?? TIMEOUT_MS);
 		const verdict = c.expect(observed);
 		return { ok: verdict === true, observed, note: verdict === true ? "" : String(verdict) };
 	} catch (e) {
@@ -57,7 +64,7 @@ async function runCase(bridge, c) {
 		}
 		return { ok: false, observed: `throws: ${e.message}`, note: "unexpected error" };
 	} finally {
-		await bridge.closeIo();
+		await Promise.all(pools.map(pool => pool.dispose()));
 	}
 }
 
@@ -73,6 +80,10 @@ async function main() {
 		process.exit(2);
 	}
 	const bridge = await importBridge();
+	if (typeof bridge.IoPool?.load !== "function") {
+		console.error("io-pack-check: the installed @on-the-ground/io-nodejs has no IoPool (needs 1.2.0 or newer)");
+		process.exit(2);
+	}
 	const results = [];
 	for (const c of selected) {
 		const r = await runCase(bridge, c);

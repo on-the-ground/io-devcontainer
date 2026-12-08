@@ -1,6 +1,6 @@
 // node test.mjs  -- exercises the example end to end (domain + HTTP adapter).
 import assert from "node:assert/strict";
-import { start, callIo, closeIo } from "./server.mjs";
+import { start, callIo, stopIo } from "./server.mjs";
 
 const server = await start(0);
 const { port } = server.address();
@@ -44,5 +44,5 @@ try {
 } finally {
 	server.closeAllConnections();
 	server.close();
-	await closeIo();
+	await stopIo();
 }
